@@ -35,6 +35,7 @@ export interface ResolvedSetting {
   restartsStt?: boolean;
   enabledBy?: string;
   visibleWhen?: { key: string; values: string[] };
+  options?: SettingDefinition['options'];
   requiredWhen?: { key: string; values: string[] };
   /**
    * Valor efectivo. En claves `secret` esto es un enmascarado (`sk-•••••abcd`),
@@ -244,6 +245,7 @@ export class SettingsService {
       description: def.description,
       defaultValue: def.defaultValue,
       allowedValues: def.allowedValues,
+      options: def.options,
       min: def.min,
       max: def.max,
       multiline: def.multiline,

@@ -61,4 +61,12 @@ describe('SettingsService requiredWhen (C66, Piper)', () => {
     await expect(svc.upsert('VOICEBOT_PIPER_NOISE_SCALE', '')).rejects.toThrow(/numérico/);
     await expect(svc.upsert('VOICEBOT_PIPER_NOISE_W_SCALE', '1.5')).resolves.toBeDefined();
   });
+
+  it('la voz de Piper sale de la lista y se guarda con sus mayúsculas', async () => {
+    const svc = makeService({});
+    await expect(svc.upsert('VOICEBOT_PIPER_VOICE', 'es_MX-ald-medium')).resolves.toMatchObject({
+      value: 'es_MX-ald-medium',
+    });
+    await expect(svc.upsert('VOICEBOT_PIPER_VOICE', 'es_mx-ald-medium')).rejects.toThrow(/uno de/);
+  });
 });

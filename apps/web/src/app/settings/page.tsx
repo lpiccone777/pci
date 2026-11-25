@@ -14,6 +14,8 @@ interface Setting {
   description: string;
   defaultValue: string;
   allowedValues?: string[];
+  /** Dropdown de valores con rótulo, guardados tal cual (C66: voces de Piper). */
+  options?: Array<{ value: string; label: string; suggests?: Record<string, string> }>;
   min?: number;
   max?: number;
   multiline?: boolean;
@@ -983,6 +985,33 @@ export default function SettingsPage() {
                           <option value="true">Activado</option>
                           <option value="false">Desactivado</option>
                         </select>
+                      ) : s.options ? (
+                        <div className="w-full">
+                          <select
+                            id={s.key}
+                            value={draft}
+                            disabled={!canUpdate || busy}
+                            onChange={(e) => {
+                              // Carga en el borrador los valores recomendados para esta opción.
+                              const opt = s.options!.find((o) => o.value === e.target.value);
+                              setDrafts({ ...drafts, [s.key]: e.target.value, ...(opt?.suggests ?? {}) });
+                            }}
+                            className="border px-3 py-2 rounded disabled:bg-gray-100"
+                          >
+                            {!s.options.some((o) => o.value === draft) && (
+                              <option value={draft}>{draft || '(sin valor)'}</option>
+                            )}
+                            {s.options.map((o) => (
+                              <option key={o.value} value={o.value}>
+                                {o.label}
+                              </option>
+                            ))}
+                          </select>
+                          <SuggestedValuesNote
+                            option={s.options.find((o) => o.value === draft)}
+                            settings={settings}
+                          />
+                        </div>
                       ) : s.type === 'enum' ? (
                         <select
                           id={s.key}
@@ -1217,6 +1246,32 @@ export default function SettingsPage() {
         </section>
       )}
     </div>
+  );
+}
+
+/**
+ * Valores recomendados para la opción elegida (`options[].suggests`, C66: la variación de cada voz
+ * de Piper). Al elegirla ya se cargaron en el borrador; esta nota avisa cuáles faltan guardar.
+ */
+function SuggestedValuesNote({
+  option,
+  settings,
+}: {
+  option?: { label: string; suggests?: Record<string, string> };
+  settings: Setting[];
+}) {
+  // "1" y "1.0" son el mismo número: se comparan como números cuando los dos lo son.
+  const same = (a: string, b: string) =>
+    a === b || (a.trim() !== '' && b.trim() !== '' && !isNaN(Number(a)) && Number(a) === Number(b));
+  const pending = Object.entries(option?.suggests ?? {}).filter(
+    ([key, value]) => !same(settings.find((x) => x.key === key)?.value ?? '', value),
+  );
+  if (!option || pending.length === 0) return null;
+  return (
+    <p role="note" className="mt-1 text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded px-2 py-1">
+      Para {option.label} se recomienda {pending.map(([k, v]) => `${k} = ${v}`).join(' y ')}. Ya están
+      cargados en esos campos, sin guardar: guardalos también.
+    </p>
   );
 }
 

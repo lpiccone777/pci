@@ -67,6 +67,13 @@ export interface SettingDefinition {
   description: string;
   /** Solo para type 'enum'. */
   allowedValues?: string[];
+  /**
+   * Solo para type 'string': lista cerrada de valores con rótulo, para un dropdown. A diferencia
+   * de `enum`, el valor se guarda tal cual (sin pasar a minúsculas): sirve para ids como
+   * `es_AR-daniela-high` (C66). `suggests`: valores de otras claves que la UI carga en el borrador
+   * al elegir esta opción (el admin los revisa y guarda).
+   */
+  options?: Array<{ value: string; label: string; suggests?: Record<string, string> }>;
   /** Solo para type 'number'. */
   min?: number;
   max?: number;
@@ -944,6 +951,9 @@ export function validateSettingValue(
         : `${def.key} debe ser uno de: ${def.allowedValues?.join(', ')}`;
     }
     case 'string':
+      if (def.options && !def.options.some((o) => o.value === value)) {
+        return `${def.key} debe ser uno de: ${def.options.map((o) => o.value).join(', ')}`;
+      }
       if (def.pattern && !def.pattern.regex.test(value)) return `${def.key}: ${def.pattern.message}`;
       if (def.lines) return validateLines(def.key, def.lines, value);
       return null;

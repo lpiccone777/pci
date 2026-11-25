@@ -849,7 +849,13 @@ Hecho en pci:
 - [x] **`requiredWhen`** en `SettingDefinition`, validado en `SettingsService` en las dos
   direcciones: no se guarda piper sin URL efectiva (BD o .env), ni se vacía/borra la URL con piper
   activo. La importación de `.env` hace dos pasadas para no fallar por orden de claves.
-- [x] Tests: `settings.required-when.spec.ts` (5).
+- [x] **Voz de Piper en dropdown** (pedido del usuario vía coordinador, 2026-11-25): `options` en
+  `SettingDefinition` (lista cerrada con rótulo, el valor se guarda tal cual, a diferencia de
+  `enum`). Voces: `es_AR-daniela-high` "Daniela (femenina, Argentina)" y `es_MX-ald-medium` "Ald
+  (masculina, México)". Al elegir una se cargan en el borrador sus valores de variación
+  (`suggests`: Daniela 0.8/1.0, Ald 0.5/0.333) con un aviso de que faltan guardar. Una voz nueva se
+  agrega en el catálogo y en el script de Piper del voicebot.
+- [x] Tests: `settings.required-when.spec.ts` (6).
 - [ ] Prueba en vivo cuando el voicebot entregue su parte (la coordina el coordinador).
 - [ ] Playwright de los campos condicionales en `/settings`.
 
