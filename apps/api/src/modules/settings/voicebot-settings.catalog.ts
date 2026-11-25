@@ -694,7 +694,10 @@ export const VOICEBOT_SETTINGS: SettingDefinition[] = [
     label: 'Voz de Piper',
     defaultValue: 'es_AR-daniela-high',
     visibleWhen: ONLY_PIPER_TTS,
-    description: 'Nombre del modelo de voz cargado en el servidor de Piper.',
+    description:
+      'Nombre del modelo de voz cargado en el servidor de Piper. Disponibles: es_AR-daniela-high ' +
+      '(femenina, Argentina) y es_MX-ald-medium (masculina, México). Con ald conviene bajar la ' +
+      'variación de la voz a 0.5 y la del ritmo a 0.333: con 0.8 y 1.0 suena inestable.',
   }),
   voicebot('PIPER_LENGTH_SCALE', {
     key: 'VOICEBOT_PIPER_LENGTH_SCALE',
