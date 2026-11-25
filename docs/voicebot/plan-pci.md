@@ -830,6 +830,29 @@ Hecho en pci:
 - [ ] Prueba en vivo con el voicebot (la coordina el coordinador).
 - [ ] Playwright del campo "Nombre para voz" y del botón "Proponer variantes".
 
+## C66 — Piper como segundo TTS 🔄 (contrato 1.27, 2026-11-25)
+
+Decisión del usuario (2026-11-25): voz rioplatense "Daniela" con Piper (`es_AR-daniela-high`),
+corriendo en el mismo host que el voicebot (en el VPS, dentro del stack `voicebot`), sin token ni
+TLS. Si Piper no responde y hay voz de MiniMax cargada, el voicebot usa MiniMax de respaldo.
+
+Hecho en pci:
+- [x] **Claves** (grupo TTS, sección `tts`): `VOICEBOT_TTS_PROVIDER` (`minimax`|`piper`, mismo
+  nombre en los dos lados), `VOICEBOT_PIPER_URL` (http/https), `VOICEBOT_PIPER_VOICE`
+  (`es_AR-daniela-high`), `VOICEBOT_PIPER_LENGTH_SCALE` (0.5–2, 1.0), `_NOISE_SCALE` (0–1.5, 0.8),
+  `_NOISE_W_SCALE` (0–1.5, 1.0), envName `PIPER_*`. Viajan por `/integrations/voicebot/config` y
+  `config.changed` como el resto.
+- [x] **`visibleWhen`** en `SettingDefinition`: con piper se ocultan modelo, velocidad e idioma de
+  MiniMax; los campos de Piper solo con piper. Mira el borrador del selector, así la URL se carga
+  antes de guardar el proveedor. Base URL, key y voz de MiniMax quedan siempre visibles (la voz,
+  como respaldo de Piper).
+- [x] **`requiredWhen`** en `SettingDefinition`, validado en `SettingsService` en las dos
+  direcciones: no se guarda piper sin URL efectiva (BD o .env), ni se vacía/borra la URL con piper
+  activo. La importación de `.env` hace dos pasadas para no fallar por orden de claves.
+- [x] Tests: `settings.required-when.spec.ts` (5).
+- [ ] Prueba en vivo cuando el voicebot entregue su parte (la coordina el coordinador).
+- [ ] Playwright de los campos condicionales en `/settings`.
+
 ## Necesito de otros
 
 - **voicebot-73 (H5):** respondió el 2026-10-25 (su plan, "Plan de H5", 586c0e4). Lo que cambia

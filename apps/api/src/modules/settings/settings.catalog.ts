@@ -119,6 +119,19 @@ export interface SettingDefinition {
    * esta clave deshabilitada. Es solo de presentación: el backend la guarda igual.
    */
   enabledBy?: string;
+  /**
+   * Solo se muestra cuando otra clave vale uno de `values` (p. ej. los campos de Piper con
+   * `VOICEBOT_TTS_PROVIDER=piper`, C66). La UI mira el borrador de esa clave, así los campos
+   * aparecen apenas se elige la opción y se pueden cargar antes de guardarla. Es solo de
+   * presentación: el backend guarda y sirve la clave igual.
+   */
+  visibleWhen?: { key: string; values: string[] };
+  /**
+   * No puede quedar vacía mientras otra clave valga uno de `values` (`VOICEBOT_PIPER_URL` con
+   * `VOICEBOT_TTS_PROVIDER=piper`, C66). `SettingsService` lo valida en las dos direcciones:
+   * al vaciar esta clave y al cambiar la otra a uno de esos valores.
+   */
+  requiredWhen?: { key: string; values: string[] };
 }
 
 /** Servicios externos que leen su configuración de pci (contrato de integración §3.1/§3.2). */

@@ -137,6 +137,12 @@ export const WAIT_TEXT_LISTS: ReadonlyArray<{
 export const VOICE_LLM_PROVIDERS = ['openai', 'gemini', 'claude', 'openrouter', 'minimax'] as const;
 export type VoiceLlmProvider = (typeof VOICE_LLM_PROVIDERS)[number];
 
+/** Proveedores de TTS del voicebot [C66]. Piper corre en el mismo host que el voicebot. */
+export const VOICE_TTS_PROVIDERS = ['minimax', 'piper'] as const;
+export const VOICE_TTS_PROVIDER_KEY = 'VOICEBOT_TTS_PROVIDER';
+const ONLY_MINIMAX_TTS = { key: VOICE_TTS_PROVIDER_KEY, values: ['minimax'] };
+const ONLY_PIPER_TTS = { key: VOICE_TTS_PROVIDER_KEY, values: ['piper'] };
+
 /**
  * De dónde salen la key y la base URL del LLM de voz según el proveedor [C53]: las que pci ya
  * tiene de ese proveedor (un solo valor por dato, como `STT_SINK` [C39]). Minimax usa las de voz
@@ -590,6 +596,21 @@ export const VOICEBOT_SETTINGS: SettingDefinition[] = [
   }),
 
   // --- TTS --- (key y URL compartidas con el LLM de voz; independientes del chat [DA13])
+  // [C66] Proveedor de TTS: minimax o piper. La base URL y la key de MiniMax se ven siempre
+  // (las usa también el LLM de voz); modelo, velocidad e idioma solo con minimax; la voz de
+  // MiniMax se ve con los dos (con piper es el respaldo si Piper no responde).
+  voicebot('VOICEBOT_TTS_PROVIDER', {
+    key: VOICE_TTS_PROVIDER_KEY,
+    type: 'enum',
+    group: 'Mensajería: Voicebot (TTS)',
+    label: 'Proveedor de TTS',
+    defaultValue: 'minimax',
+    allowedValues: [...VOICE_TTS_PROVIDERS],
+    description:
+      'minimax: la API de MiniMax. piper: un servidor de piper-tts en el mismo host que el voicebot ' +
+      '(voz rioplatense). Para pasar a piper, cargá y guardá primero la URL de Piper. Cambiar el ' +
+      'proveedor o la voz regraba las frases pregrabadas del voicebot.',
+  }),
   voicebot('MINIMAX_BASE_URL', {
     key: 'VOICEBOT_MINIMAX_BASE_URL',
     type: 'string',
@@ -615,15 +636,18 @@ export const VOICEBOT_SETTINGS: SettingDefinition[] = [
     group: 'Mensajería: Voicebot (TTS)',
     label: 'Modelo de TTS',
     defaultValue: 'speech-2.8-turbo',
+    visibleWhen: ONLY_MINIMAX_TTS,
     description: 'Modelo de texto a voz (speech-*).',
   }),
   voicebot('MINIMAX_TTS_VOICE_ID', {
     key: 'VOICEBOT_MINIMAX_TTS_VOICE_ID',
     type: 'string',
     group: 'Mensajería: Voicebot (TTS)',
-    label: 'Voz',
+    label: 'Voz de MiniMax',
     defaultValue: '',
-    description: 'Id de la voz. Obligatoria con el voicebot habilitado.',
+    description:
+      'Id de la voz. Obligatoria si el proveedor de TTS es minimax. Opcional con Piper: voz de ' +
+      'respaldo si Piper no responde.',
   }),
   voicebot('MINIMAX_TTS_SPEED', {
     key: 'VOICEBOT_MINIMAX_TTS_SPEED',
@@ -633,6 +657,7 @@ export const VOICEBOT_SETTINGS: SettingDefinition[] = [
     defaultValue: '1',
     min: 0.5,
     max: 2,
+    visibleWhen: ONLY_MINIMAX_TTS,
     description: '1 = normal.',
   }),
   voicebot('MINIMAX_TTS_LANGUAGE', {
@@ -642,7 +667,67 @@ export const VOICEBOT_SETTINGS: SettingDefinition[] = [
     label: 'Refuerzo de idioma',
     defaultValue: '',
     placeholder: 'Spanish',
+    visibleWhen: ONLY_MINIMAX_TTS,
     description: 'language_boost de MiniMax. Vacío = sin refuerzo.',
+  }),
+  voicebot('PIPER_URL', {
+    key: 'VOICEBOT_PIPER_URL',
+    type: 'string',
+    group: 'Mensajería: Voicebot (TTS)',
+    label: 'URL de Piper',
+    defaultValue: '',
+    placeholder: 'http://127.0.0.1:5000',
+    pattern: {
+      regex: /^(\s*|https?:\/\/\S+)$/,
+      message: 'tiene que ser una URL http:// o https:// (o quedar vacía)',
+    },
+    visibleWhen: ONLY_PIPER_TTS,
+    requiredWhen: ONLY_PIPER_TTS,
+    description:
+      'Servidor HTTP de piper-tts, en el mismo host que el voicebot (otro servicio de su stack). ' +
+      'Obligatoria con Piper. pci no habla con Piper: si no responde, lo informa el health del voicebot.',
+  }),
+  voicebot('PIPER_VOICE', {
+    key: 'VOICEBOT_PIPER_VOICE',
+    type: 'string',
+    group: 'Mensajería: Voicebot (TTS)',
+    label: 'Voz de Piper',
+    defaultValue: 'es_AR-daniela-high',
+    visibleWhen: ONLY_PIPER_TTS,
+    description: 'Nombre del modelo de voz cargado en el servidor de Piper.',
+  }),
+  voicebot('PIPER_LENGTH_SCALE', {
+    key: 'VOICEBOT_PIPER_LENGTH_SCALE',
+    type: 'number',
+    group: 'Mensajería: Voicebot (TTS)',
+    label: 'Duración (1 = normal, mayor = más lento)',
+    defaultValue: '1.0',
+    min: 0.5,
+    max: 2,
+    visibleWhen: ONLY_PIPER_TTS,
+    description: 'length_scale de Piper. Es al revés que la velocidad de MiniMax: 1,2 habla más lento.',
+  }),
+  voicebot('PIPER_NOISE_SCALE', {
+    key: 'VOICEBOT_PIPER_NOISE_SCALE',
+    type: 'number',
+    group: 'Mensajería: Voicebot (TTS)',
+    label: 'Variación de la voz',
+    defaultValue: '0.8',
+    min: 0,
+    max: 1.5,
+    visibleWhen: ONLY_PIPER_TTS,
+    description: 'noise_scale de Piper: más alto = entonación más variada; más bajo = más monótona.',
+  }),
+  voicebot('PIPER_NOISE_W_SCALE', {
+    key: 'VOICEBOT_PIPER_NOISE_W_SCALE',
+    type: 'number',
+    group: 'Mensajería: Voicebot (TTS)',
+    label: 'Variación del ritmo',
+    defaultValue: '1.0',
+    min: 0,
+    max: 1.5,
+    visibleWhen: ONLY_PIPER_TTS,
+    description: 'noise_w de Piper: más alto = duración de los sonidos más variable.',
   }),
   voicebot('CALL_AUDIO_SAMPLE_RATE', {
     key: 'VOICEBOT_CALL_AUDIO_SAMPLE_RATE',
@@ -653,7 +738,7 @@ export const VOICEBOT_SETTINGS: SettingDefinition[] = [
     min: 8000,
     max: 48000,
     description:
-      'Tasa del PCM del TTS. Al cambiarla, la voz del bot sale y vuelve a entrar al room, con un ' +
+      'Tasa del PCM del TTS (vale para los dos proveedores: el de Piper se remuestrea). Al cambiarla, la voz del bot sale y vuelve a entrar al room, con un ' +
       'corte breve del audio.',
   }),
 

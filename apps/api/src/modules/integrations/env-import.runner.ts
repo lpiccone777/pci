@@ -33,15 +33,23 @@ export async function runEnvImport(
   const failed: string[] = [];
   if (opts.apply) {
     const writtenDefs: SettingDefinition[] = [];
-    for (const { def, value } of plan.writes) {
-      try {
-        await deps.settings.upsert(def.key, value, { notify: false });
-        written.push(def.key);
-        writtenDefs.push(def);
-      } catch {
-        failed.push(def.key);
+    // Dos pasadas: una clave que depende de otra (`requiredWhen`, C66: `VOICEBOT_TTS_PROVIDER=piper`
+    // necesita `VOICEBOT_PIPER_URL`) puede llegar antes que la que necesita y fallar la primera vez.
+    let pending = plan.writes;
+    for (let pass = 0; pass < 2 && pending.length > 0; pass++) {
+      const retry: typeof pending = [];
+      for (const w of pending) {
+        try {
+          await deps.settings.upsert(w.def.key, w.value, { notify: false });
+          written.push(w.def.key);
+          writtenDefs.push(w.def);
+        } catch {
+          retry.push(w);
+        }
       }
+      pending = retry;
     }
+    failed.push(...pending.map((w) => w.def.key));
     await deps.integrations.notifyChanged(writtenDefs);
   }
   return { entries: plan.entries, written, failed };

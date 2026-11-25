@@ -32,6 +32,8 @@ interface Setting {
   restartsStt?: boolean;
   /** Clave boolean que habilita esta: con esa en false, la clave se muestra deshabilitada. */
   enabledBy?: string;
+  /** Solo se muestra si otra clave vale uno de estos valores (C66: campos de Piper o de MiniMax). */
+  visibleWhen?: { key: string; values: string[] };
   value: string;
   isSet?: boolean;
   source: 'db' | 'env' | 'default';
@@ -518,6 +520,17 @@ export default function SettingsPage() {
     return settings.find((x) => x.key === s.enabledBy)?.value === 'true';
   }
 
+  /**
+   * Visibilidad condicional (`visibleWhen`, C66). A diferencia de `enabledBy`, mira el BORRADOR de
+   * la clave condicionante: al elegir "piper" en el selector aparecen los campos de Piper, para
+   * cargar y guardar la URL antes de guardar el proveedor (el backend exige ese orden).
+   */
+  function isSettingVisible(s: Setting): boolean {
+    if (!s.visibleWhen) return true;
+    const cond = drafts[s.visibleWhen.key] ?? settings.find((x) => x.key === s.visibleWhen!.key)?.value ?? '';
+    return s.visibleWhen.values.includes(cond.toLowerCase());
+  }
+
   /** Una hoja está deshabilitada si todas sus claves lo están; una rama, si todas sus hojas. */
   function isNodeDisabled(node: HierarchyNode): boolean {
     return collectLeafGroups(node).every((g) => {
@@ -888,6 +901,7 @@ export default function SettingsPage() {
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
             {activeGroupSettings
+              .filter(isSettingVisible)
               .map((s) => {
                 const draft = drafts[s.key] ?? '';
                 // En secrets el input arranca vacío y "vacío" = no cambiar nada.

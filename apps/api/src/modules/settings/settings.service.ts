@@ -34,6 +34,8 @@ export interface ResolvedSetting {
   reconnects?: boolean;
   restartsStt?: boolean;
   enabledBy?: string;
+  visibleWhen?: { key: string; values: string[] };
+  requiredWhen?: { key: string; values: string[] };
   /**
    * Valor efectivo. En claves `secret` esto es un enmascarado (`sk-•••••abcd`),
    * nunca el valor real: los secrets son de solo escritura.
@@ -81,6 +83,7 @@ export class SettingsService {
 
     const error = validateSettingValue(def, value);
     if (error) throw new BadRequestException(error);
+    await this.assertRequiredWhen(def, value);
 
     let stored = def.type === 'enum' ? value.toLowerCase() : value;
 
@@ -124,6 +127,9 @@ export class SettingsService {
       throw new NotFoundException(`${def.key} no tiene valor en BD (usa env var o default)`);
     }
 
+    // Al borrar, la clave vuelve a env/default: ese es el valor que tiene que cumplir `requiredWhen`.
+    await this.assertRequiredWhen(def, this.fallbackValue(def));
+
     await this.prisma.setting.delete({ where: { key: def.key } });
     this.logger.log(`Setting eliminado de BD: ${def.key} (vuelve a env/default)`);
     await this.integrationsConfig.onSettingChanged(def);
@@ -165,6 +171,42 @@ export class SettingsService {
       encryptionConfigured: this.cipher.isConfigured,
       providers,
     };
+  }
+
+  /**
+   * `requiredWhen` [C66] en las dos direcciones: (1) `def` no puede quedar vacía si su clave
+   * condicionante vale uno de los valores que la exigen; (2) si `def` es la condicionante de otra,
+   * no puede pasar a uno de esos valores mientras la otra esté vacía. Mira valores efectivos
+   * (BD → env → default), así una URL que viene del .env también cuenta.
+   */
+  private async assertRequiredWhen(def: SettingDefinition, value: string): Promise<void> {
+    const effective = async (key: string) => (await this.findOne(key)).value?.trim() ?? '';
+    const normalized = def.type === 'enum' ? value.toLowerCase() : value;
+
+    if (def.requiredWhen && normalized.trim() === '') {
+      const cond = await effective(def.requiredWhen.key);
+      if (def.requiredWhen.values.includes(cond)) {
+        throw new BadRequestException(
+          `${def.key} no puede quedar vacía mientras ${def.requiredWhen.key} sea '${cond}'`,
+        );
+      }
+    }
+
+    for (const dep of SETTINGS_CATALOG) {
+      if (dep.requiredWhen?.key !== def.key || !dep.requiredWhen.values.includes(normalized)) continue;
+      if ((await effective(dep.key)) === '') {
+        throw new BadRequestException(
+          `Para poner ${def.key} en '${normalized}' primero cargá y guardá ${dep.key}`,
+        );
+      }
+    }
+  }
+
+  /** Valor que toma la clave sin fila en BD: env var o default del catálogo. */
+  private fallbackValue(def: SettingDefinition): string {
+    const envValue = this.config.get<string>(def.key);
+    if (envValue !== undefined && envValue !== '') return envValue;
+    return def.resolveDefault ? def.resolveDefault() : def.defaultValue;
   }
 
   private requireDefinition(key: string): SettingDefinition {
@@ -214,6 +256,8 @@ export class SettingsService {
       reconnects: def.reconnects,
       restartsStt: def.restartsStt,
       enabledBy: def.enabledBy,
+      visibleWhen: def.visibleWhen,
+      requiredWhen: def.requiredWhen,
       source,
       updatedAt: row?.updatedAt ?? null,
     };
