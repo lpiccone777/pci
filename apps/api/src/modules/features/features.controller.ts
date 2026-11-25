@@ -17,13 +17,19 @@ export class FeaturesController {
     private readonly invgate: InvgateService,
   ) {}
 
-  /** `invgate`: si hay URL, usuario y key efectivos (lo usa el editor del nodo de identificación por voz). */
+  /**
+   * `invgate`: si hay URL, usuario y key efectivos (lo usa el editor del nodo de identificación por voz).
+   * `voiceOutbound`: si se muestra la sección "Llamadas salientes" (menú y pantalla). Requiere el
+   * voicebot prendido y `VOICEBOT_OUTBOUND_UI_ENABLED=true` en el entorno (default: oculta). Solo
+   * oculta la UI: la API `/voice/outbound-calls` sigue disponible para integraciones (n8n).
+   */
   @Get()
   async features() {
-    const [voicebot, invgate] = await Promise.all([
+    const [voicebot, outboundUi, invgate] = await Promise.all([
       this.appConfig.getBoolean('VOICEBOT_ENABLED', false),
+      this.appConfig.getBoolean('VOICEBOT_OUTBOUND_UI_ENABLED', false),
       this.invgate.isConfigured(),
     ]);
-    return { voicebot, invgate };
+    return { voicebot, voiceOutbound: voicebot && outboundUi, invgate };
   }
 }

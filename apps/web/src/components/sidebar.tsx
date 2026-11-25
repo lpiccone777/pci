@@ -25,7 +25,7 @@ interface MenuItem {
   /** Solo visible con el tenant de sistema activo (ver SystemTenantGuard en el API). */
   systemTenantOnly?: boolean;
   /** Solo visible si esa función está prendida (`GET /features`). Cosmético: la API tiene su gate. */
-  feature?: 'voicebot';
+  feature?: 'voicebot' | 'voiceOutbound';
 }
 
 const menuDefinition: MenuItem[] = [
@@ -56,7 +56,8 @@ const menuDefinition: MenuItem[] = [
     href: '/dashboard/voice-calls',
     resource: 'voice_outbound',
     action: 'read',
-    feature: 'voicebot',
+    // Oculta salvo `VOICEBOT_OUTBOUND_UI_ENABLED=true` en el .env de la API.
+    feature: 'voiceOutbound',
   },
   {
     label: 'Fuentes de Verdad',
@@ -85,12 +86,17 @@ export default function Sidebar() {
   const pathname = usePathname();
   const [allTenants, setAllTenants] = useState<TenantOption[] | null>(null);
   // Funciones opcionales prendidas (hoy, el voicebot). Si no se pueden leer, quedan apagadas.
-  const [features, setFeatures] = useState<{ voicebot: boolean }>({ voicebot: false });
+  const [features, setFeatures] = useState<{ voicebot: boolean; voiceOutbound: boolean }>({
+    voicebot: false,
+    voiceOutbound: false,
+  });
   useEffect(() => {
     if (!user) return;
     apiFetch('/features')
-      .then((f: { voicebot: boolean }) => setFeatures(f))
-      .catch(() => setFeatures({ voicebot: false }));
+      .then((f: { voicebot: boolean; voiceOutbound?: boolean }) =>
+        setFeatures({ voicebot: !!f.voicebot, voiceOutbound: !!f.voiceOutbound }),
+      )
+      .catch(() => setFeatures({ voicebot: false, voiceOutbound: false }));
   }, [user]);
 
   const activeSlug = user?.tenants?.find((t) => t.tenantId === activeTenant)?.tenant?.slug;

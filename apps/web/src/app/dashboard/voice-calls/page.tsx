@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import { useRouter } from 'next/navigation';
 import { apiFetch } from '@/lib/api';
 import { useAuth } from '@/hooks/use-auth';
 import { ALL_TENANTS } from '@/lib/system-tenant';
@@ -10,6 +11,10 @@ import { ALL_TENANTS } from '@/lib/system-tenant';
  * voz de esa empresa, a uno o varios números (rotación: un número por intento). pci reintenta los
  * no atendidos hasta agotar las vueltas. Solo se puede llamar a números de la lista de prefijos
  * permitidos (configuración → Voicebot → Llamadas salientes): vacía, no se puede llamar a nada.
+ *
+ * La sección está oculta salvo `VOICEBOT_OUTBOUND_UI_ENABLED=true` en el .env de la API (lo expone
+ * `GET /features` como `voiceOutbound`): entrar por URL directa con la sección apagada vuelve al
+ * dashboard.
  */
 interface Attempt {
   id: string;
@@ -67,6 +72,17 @@ export default function VoiceCallsPage() {
   const isAllTenants = activeTenant === ALL_TENANTS;
   const canCreate = hasPermission('voice_outbound', 'create') && !isAllTenants;
   const canCancel = hasPermission('voice_outbound', 'update') && !isAllTenants;
+  const router = useRouter();
+  // null = todavía no se sabe si la sección está habilitada.
+  const [enabled, setEnabled] = useState<boolean | null>(null);
+  useEffect(() => {
+    apiFetch('/features')
+      .then((f: { voiceOutbound?: boolean }) => setEnabled(!!f.voiceOutbound))
+      .catch(() => setEnabled(false));
+  }, []);
+  useEffect(() => {
+    if (enabled === false) router.replace('/dashboard');
+  }, [enabled, router]);
 
   const [items, setItems] = useState<Outbound[]>([]);
   const [flows, setFlows] = useState<FlowOption[]>([]);
@@ -96,8 +112,8 @@ export default function VoiceCallsPage() {
 
   // Con "todas las empresas" no hay nada que cargar: la pantalla pide elegir una.
   useEffect(() => {
-    if (!isAllTenants) load();
-  }, [load, isAllTenants, activeTenant]);
+    if (enabled && !isAllTenants) load();
+  }, [load, isAllTenants, activeTenant, enabled]);
 
   // Mientras haya salientes en curso, la lista se refresca sola.
   const inProgress = items.some((o) => o.status === 'pending' || o.status === 'calling');
@@ -146,6 +162,8 @@ export default function VoiceCallsPage() {
       setBusy(false);
     }
   }
+
+  if (!enabled) return null;
 
   if (isAllTenants) {
     return (
