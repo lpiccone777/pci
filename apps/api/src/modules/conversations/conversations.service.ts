@@ -2249,10 +2249,16 @@ export class ConversationsService implements OnModuleInit {
         // Si el flujo tiene una fuente de verdad vinculada, `orchestratorLlm` la
         // consulta antes de responder — ver ese método.
         if (flowState.__llmFallback === node.id) {
-          const matchesOption = displayOptions.some(
-            (opt: any, idx: number) =>
-              body.trim() === opt.value || body.trim() === opt.label || body.trim() === String(idx + 1),
-          );
+          // Por voz no hay botones ni texto exacto: "la dos" o "incidente" también vuelven al menú,
+          // con el mismo matcheo que el menú usa más abajo. Sin esto, una vez en charla libre la
+          // opción dicha nunca se reconocía (prueba en vivo, 2026-11-27).
+          const matchesOption =
+            displayOptions.some(
+              (opt: any, idx: number) =>
+                body.trim() === opt.value || body.trim() === opt.label || body.trim() === String(idx + 1),
+            ) ||
+            (channel === 'voice' &&
+              matchMenuOption(body, displayOptions.map((o: any) => String(o.label ?? ''))) !== null);
           if (matchesOption) {
             // El usuario volvió a tipear/tocar una opción válida del menú: sale del modo
             // LLM libre y deja que el matching de más abajo procese la selección como

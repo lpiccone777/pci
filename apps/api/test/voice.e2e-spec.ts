@@ -781,6 +781,8 @@ describe('Canal de voz: voice.events y voice.turn (BE-VOZ-*)', () => {
       expect(again.actions[0].instruction).toContain('preguntale si prefiere hacer una consulta');
       const delegated = await sayOn(other, ext, 'tampoco');
       expect(delegated.actions[0]).toMatchObject({ type: 'say', mode: 'delegate' });
+      // Ya en charla libre, la opción dicha ("la dos", no el "2" literal) vuelve al menú y la elige.
+      expect(literals(await sayOn(other, ext, 'la dos'))).toEqual(['Te paso con ventas.', '¿Algo más?']);
       expect(llm.calls).toHaveLength(0);
     });
 
