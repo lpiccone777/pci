@@ -1933,9 +1933,12 @@ function NodeProperties({
             />
           </div>
           <p className="text-xs text-gray-400">
-            Busca el número en InvGate, compara nombre y apellido de forma aproximada (el STT se equivoca
-            en letras) y cruza con el usuario de pci por email. Reconocido: la llamada queda a nombre de
-            esa persona, con su rol. Si está en InvGate pero no en pci, sale por no reconocido.
+            Busca el número en InvGate (sin puntos ni espacios, de los dos lados) y, si no lo encuentra,
+            lo vuelve a pedir. Con la persona encontrada busca el usuario de pci que tenga ese ID de
+            InvGate, y después compara nombre y apellido de forma aproximada (el STT se equivoca en
+            letras); si no coincide, vuelve a pedir el nombre. Reconocido: la llamada queda a nombre de
+            esa persona, con su rol. Si está en InvGate pero ningún usuario de pci tiene su ID, sale por
+            no reconocido.
           </p>
         </>
       )}

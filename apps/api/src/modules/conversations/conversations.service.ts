@@ -3342,15 +3342,20 @@ export class ConversationsService implements OnModuleInit {
    * ambos — tanto el nodo `llm_query` como `orchestratorLlm` parten de acá.
    */
   /**
-   * Nodo *Identificar por voz* (`voice_identify`, contrato C52). Determinístico, sin LLM:
+   * Nodo *Identificar por voz* (`voice_identify`, contrato C52; cruce por id pedido por el usuario
+   * 2026-11-27). Determinístico, sin LLM:
    * 1. pide el documento/legajo (`data.idLabel`) y lo busca en InvGate por `data.idField`
-   *    (`employee_number` por defecto; `users.by` filtra por ese campo, una llamada por intento);
-   * 2. pide nombre y apellido y los compara de forma aproximada con los de InvGate;
-   * 3. cruza con el `User` de pci por email, con membresía en la empresa del interno.
-   * Sale por `recognized` (completa `Conversation.userId` y la identidad del turno) o por
-   * `unrecognized`: datos que no coinciden tras los intentos, o una persona que está en InvGate
-   * pero no en pci (queda en `flowState.identifiedExternal`; no se crea un `User`: "no hablamos
-   * con desconocidos").
+   *    (`employee_number` por defecto), con el número **normalizado de los dos lados**. Si no
+   *    aparece exactamente una persona, vuelve a pedir el número;
+   * 2. con la persona encontrada, busca el `User` de pci con ese `invgateUserId` y membresía en la
+   *    empresa del interno (no por email: la misma persona puede tener emails distintos en cada
+   *    sistema);
+   * 3. pide nombre y apellido y los compara de forma aproximada con los de InvGate (o los de pci).
+   *    Si no coinciden, vuelve a pedir el nombre.
+   * Recién ahí decide: sale por `recognized` (completa `Conversation.userId` y la identidad del
+   * turno) o por `unrecognized`: datos que no coinciden tras los intentos, o una persona que está en
+   * InvGate pero no en pci (queda en `flowState.identifiedExternal`; no se crea un `User`: "no
+   * hablamos con desconocidos"). Los intentos (`data.maxAttempts`) son uno solo para los dos pasos.
    *
    * Sin InvGate configurado (`INVGATE_API_URL` vacía, el caso de desarrollo) rige C55: no se pide
    * documento ni legajo; se valida solo nombre y apellido, con la misma tolerancia, contra los
@@ -3393,16 +3398,19 @@ export class ConversationsService implements OnModuleInit {
         return { responseText: askNameOnly, waitForInput: true, flowState };
       }
       flowState.__identify = { step: 'document', attempts: 0 };
+      // Mientras la persona dicta el número, se trae el directorio de InvGate.
+      this.invgateService.warmUserDirectory();
       return { responseText: askDocument, waitForInput: true, flowState };
     }
 
     const state = flowState.__identify ?? { step: 'document', attempts: 0 };
+    // Cada paso se repite a sí mismo: un número que no aparece pide el número de nuevo, y un nombre
+    // que no coincide pide el nombre de nuevo (sin volver a pedir el número ya encontrado).
     const fail = (): NodeExecutionResult => {
       state.attempts += 1;
       if (state.attempts >= maxAttempts) return exit(false);
-      const nameOnly = state.step === 'name_only';
-      flowState.__identify = { step: nameOnly ? 'name_only' : 'document', attempts: state.attempts };
-      return { responseText: nameOnly ? retryNameOnly : retry, waitForInput: true, flowState };
+      flowState.__identify = { ...state, attempts: state.attempts };
+      return { responseText: state.step === 'document' ? retry : retryNameOnly, waitForInput: true, flowState };
     };
 
     if (state.step === 'name_only') {
@@ -3420,37 +3428,54 @@ export class ConversationsService implements OnModuleInit {
       const document = normalizeDocument(body);
       if (!document) return fail();
       const started = Date.now();
-      let found: Awaited<ReturnType<InvgateService['findActiveUsersBy']>> = [];
+      let found: Awaited<ReturnType<InvgateService['findActiveUsersByNormalized']>> = [];
       progress?.({ reason: 'identify', expectedMs: INVGATE_TIMEOUT_MS });
       try {
-        found = await this.invgateService.findActiveUsersBy(field, document);
+        found = await this.invgateService.findActiveUsersByNormalized(field, document, normalizeDocument);
       } catch (err) {
         this.logger.warn(
           `[${tenantId}] voice_identify '${node.id}': falló la búsqueda en InvGate (${err instanceof Error ? err.message : err}).`,
         );
       }
-      this.logger.log(`[${tenantId}] voice_identify '${node.id}': búsqueda en InvGate por ${field} en ${Date.now() - started} ms.`);
+      this.logger.log(
+        `[${tenantId}] voice_identify '${node.id}': búsqueda en InvGate por ${field} en ${Date.now() - started} ms → ${found.length} persona(s).`,
+      );
       // Más de una persona con el mismo documento no identifica a nadie.
       if (found.length !== 1) return fail();
       const person = found[0];
+      const pciUser = await this.prisma.user.findFirst({
+        where: { invgateUserId: String(person.id), deletedAt: null, tenants: { some: { tenantId } } },
+        select: { id: true, firstName: true, lastName: true },
+      });
+      if (!pciUser) {
+        this.logger.log(`[${tenantId}] voice_identify '${node.id}': InvGate ${person.id} no está vinculado a ningún usuario de pci de esta empresa.`);
+      }
       flowState.__identify = {
         step: 'name',
         attempts: state.attempts,
-        candidate: { invgateId: person.id, name: person.name ?? null, lastname: person.lastname ?? null, email: person.email ?? null },
+        candidate: {
+          invgateId: person.id,
+          name: person.name ?? null,
+          lastname: person.lastname ?? null,
+          email: person.email ?? null,
+          pciUserId: pciUser?.id ?? null,
+          pciFirstName: pciUser?.firstName ?? null,
+          pciLastName: pciUser?.lastName ?? null,
+        },
       };
       return { responseText: askName, waitForInput: true, flowState };
     }
 
     const candidate = state.candidate ?? {};
-    if (!nameMatches(body, candidate.name, candidate.lastname)) return fail();
+    // Vale el nombre de InvGate o el de pci: pueden estar cargados distinto ("Martin Javier" / "Martín").
+    const nameOk =
+      nameMatches(body, candidate.name, candidate.lastname) ||
+      (candidate.pciUserId && nameMatches(body, candidate.pciFirstName, candidate.pciLastName));
+    if (!nameOk) return fail();
 
-    const user = candidate.email
+    const user = candidate.pciUserId
       ? await this.prisma.user.findFirst({
-          where: {
-            email: { equals: String(candidate.email).trim(), mode: 'insensitive' },
-            deletedAt: null,
-            tenants: { some: { tenantId } },
-          },
+          where: { id: candidate.pciUserId, deletedAt: null, tenants: { some: { tenantId } } },
           include: { tenants: { where: { tenantId }, include: { role: true } } },
         })
       : null;

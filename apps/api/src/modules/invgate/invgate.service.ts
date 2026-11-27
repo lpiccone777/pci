@@ -5,6 +5,8 @@ const API_PREFIX = '/api/v1';
 const TIMEOUT_MS = 15_000;
 /** Lo que puede tardar una llamada a InvGate: lo anuncia el `progress` de voz [C65]. */
 export const INVGATE_TIMEOUT_MS = TIMEOUT_MS;
+/** Vigencia del directorio de usuarios en memoria (identificación por voz). Un alta nueva tarda como mucho esto en verse. */
+const USER_DIRECTORY_TTL_MS = 10 * 60_000;
 /** Adjuntar una imagen tarda más que un POST de JSON/form chico — mismo endpoint, timeout aparte. */
 const UPLOAD_TIMEOUT_MS = 30_000;
 const MAX_ERROR_LEN = 500;
@@ -369,14 +371,69 @@ export class InvgateService {
   }
 
   /**
-   * Personas de InvGate con `field = value` exacto (`users.by` filtra por cualquier campo del
-   * usuario: verificado con `employee_number` contra la instancia real, 2026-10-24, ~0,5 s), sin
-   * las dadas de baja ni deshabilitadas. Lo usa el nodo de identificación por voz.
+   * Personas de InvGate cuyo `field` (`employee_number`, `doc`), normalizado con `normalize`,
+   * es igual a `value` (que ya viene normalizado), sin las dadas de baja ni deshabilitadas. Lo usa
+   * el nodo de identificación por voz.
+   *
+   * No usa `users.by`: verificado contra la instancia real (2026-11-27) que `users.by` **ignora**
+   * el filtro `doc` (devuelve los primeros usuarios del sistema, sin filtrar), y con
+   * `employee_number` compara el texto tal cual está cargado, así que un "24.872.411" en InvGate no
+   * matchearía con el "24872411" dictado. Se busca sobre el directorio completo (`GET users`) para
+   * normalizar los dos lados.
    */
-  async findActiveUsersBy(field: string, value: string): Promise<InvgateUser[]> {
-    const result = await this.get('users.by', { [field]: value, exact_match: true });
-    const data = (result as { data?: Record<string, InvgateUser> } | undefined)?.data;
-    return Object.values(data ?? {}).filter((u) => u && !u.is_disabled && !u.is_deleted);
+  async findActiveUsersByNormalized(
+    field: string,
+    value: string,
+    normalize: (raw: string) => string | null,
+  ): Promise<InvgateUser[]> {
+    const users = await this.userDirectory();
+    return users.filter((u) => {
+      if (!u || u.is_disabled || u.is_deleted) return false;
+      const raw = u[field];
+      if (raw === null || raw === undefined || raw === '') return false;
+      return normalize(String(raw)) === value;
+    });
+  }
+
+  /**
+   * Precarga el directorio de usuarios sin esperar el resultado. El nodo de identificación lo
+   * llama al pedir el número: la persona tarda varios segundos en dictarlo, y para entonces la
+   * lista (~2 s, ~2,6 MB con 5.200 usuarios en la instancia real) ya está en memoria.
+   */
+  warmUserDirectory(): void {
+    this.userDirectory().catch((err) =>
+      this.logger.warn(`No se pudo precargar el directorio de usuarios de InvGate: ${(err as Error).message}`),
+    );
+  }
+
+  private userDirectoryCache: { baseUrl: string; loadedAt: number; users: InvgateUser[] } | null = null;
+  private userDirectoryLoading: { baseUrl: string; promise: Promise<InvgateUser[]> } | null = null;
+
+  /**
+   * Todos los usuarios de InvGate (`GET users`), cacheados por `USER_DIRECTORY_TTL_MS`. La clave
+   * incluye la URL de la instancia: cambiar `INVGATE_API_URL` en /settings no puede devolver la
+   * gente de la instancia anterior (mismo envenenamiento que `clearCategoryCache`). Dos llamadas a
+   * la vez comparten la misma descarga.
+   */
+  private async userDirectory(): Promise<InvgateUser[]> {
+    const baseUrl = (await this.baseUrl()) ?? '';
+    const cached = this.userDirectoryCache;
+    if (cached && cached.baseUrl === baseUrl && Date.now() - cached.loadedAt < USER_DIRECTORY_TTL_MS) return cached.users;
+    if (this.userDirectoryLoading?.baseUrl === baseUrl) return this.userDirectoryLoading.promise;
+
+    const started = Date.now();
+    const promise = this.get('users')
+      .then((result) => {
+        const users = (Array.isArray(result) ? result : Object.values((result as { data?: object })?.data ?? result ?? {})) as InvgateUser[];
+        this.userDirectoryCache = { baseUrl, loadedAt: Date.now(), users };
+        this.logger.log(`Directorio de usuarios de InvGate: ${users.length} usuarios en ${Date.now() - started} ms.`);
+        return users;
+      })
+      .finally(() => {
+        if (this.userDirectoryLoading?.promise === promise) this.userDirectoryLoading = null;
+      });
+    this.userDirectoryLoading = { baseUrl, promise };
+    return promise;
   }
 
   private async findFirstUser(params: Record<string, unknown>): Promise<InvgateUser | null> {

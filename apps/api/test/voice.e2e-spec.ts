@@ -530,22 +530,30 @@ describe('Canal de voz: voice.events y voice.turn (BE-VOZ-*)', () => {
     let identTenant: { id: string; name: string };
     let identExt: string;
     let fetchMock: ReturnType<typeof installFetchMock>;
-    const people: Record<string, { id: number; name: string; lastname: string; email: string }> = {
-      '32456789': { id: 3649, name: 'Ana María', lastname: 'Pérez', email: '' },
-      '20111222': { id: 4000, name: 'Solo', lastname: 'Externo', email: 'solo.externo@e2e.test' },
-    };
+    // Directorio de InvGate (`GET users`). El documento de Ana está cargado con puntos: se compara
+    // normalizado de los dos lados. `Ana Duplicada` comparte legajo con otra persona: no identifica.
+    const directory = [
+      { id: 3649, name: 'Ana María', lastname: 'Pérez', email: 'ana.otra.casilla@e2e.test', employee_number: '32.456.789', doc: null },
+      { id: 4000, name: 'Solo', lastname: 'Externo', email: 'solo.externo@e2e.test', employee_number: '20111222', doc: null },
+      { id: 4100, name: 'Doc', lastname: 'Umento', email: 'doc@e2e.test', employee_number: null, doc: '30 111 222' },
+      { id: 4200, name: 'Ana', lastname: 'Duplicada', email: 'd1@e2e.test', employee_number: '40111222', doc: null },
+      { id: 4201, name: 'Ana', lastname: 'Duplicada', email: 'd2@e2e.test', employee_number: '40.111.222', doc: null },
+      { id: 4300, name: 'Baja', lastname: 'Deshabilitada', email: 'baja@e2e.test', employee_number: '50111222', doc: null, is_disabled: true },
+    ];
+    let anaId: string;
 
     beforeAll(async () => {
       identTenant = await createTenant(t.prisma, { slug: uniqueSlug('voz-ident') });
       const role = await createRole(t.prisma, { tenantId: identTenant.id, name: 'Empleado' });
-      const email = uniqueEmail('ana');
-      people['32456789'].email = email.toUpperCase(); // el cruce por email no distingue mayúsculas
-      await createUser(t.prisma, {
-        email,
+      // El cruce con pci es por id de InvGate, no por email: Ana tiene otro email en cada sistema.
+      const ana = await createUser(t.prisma, {
+        email: uniqueEmail('ana'),
         firstName: 'Ana',
         lastName: 'Pérez',
+        invgateUserId: '3649',
         memberships: [{ tenantId: identTenant.id, roleId: role.id }],
       });
+      anaId = ana.id;
       await createFlow(t.prisma, {
         name: 'voz identificación',
         channel: 'voice',
@@ -571,9 +579,8 @@ describe('Canal de voz: voice.events y voice.turn (BE-VOZ-*)', () => {
 
       fetchMock = installFetchMock((url) => {
         const u = new URL(url);
-        if (!url.startsWith(INVGATE) || !u.pathname.endsWith('/api/v1/users.by')) return { status: 404, body: {} };
-        const person = people[u.searchParams.get('employee_number') ?? ''];
-        return { body: { data: person ? { [person.id]: { ...person, is_disabled: false, is_deleted: false } } : {} } };
+        if (!url.startsWith(INVGATE) || !u.pathname.endsWith('/api/v1/users')) return { status: 404, body: {} };
+        return { body: directory.map((p) => ({ is_disabled: false, is_deleted: false, ...p })) };
       });
     });
     afterAll(async () => {
@@ -595,18 +602,65 @@ describe('Canal de voz: voice.events y voice.turn (BE-VOZ-*)', () => {
       const r = await sayTo(callId, 'ana peres');
       expect(literals(r)).toEqual(['Hola Ana, sos Empleado.', '¿En qué te ayudo?']);
 
-      const conv = (await callOf(callId))!.conversation;
-      const user = await t.prisma.user.findFirstOrThrow({ where: { email: { equals: people['32456789'].email, mode: 'insensitive' } } });
-      expect(conv.userId).toBe(user.id);
-      const lookups = fetchMock.requests.filter((q) => q.url.includes('users.by'));
-      expect(new URL(lookups.at(-1)!.url).searchParams.get('employee_number')).toBe('32456789');
+      // Reconocido por el id de InvGate (3649), aunque el email de InvGate no sea el de pci.
+      expect((await callOf(callId))!.conversation.userId).toBe(anaId);
+      // Un único GET del directorio: no se usa `users.by` (ignora `doc` y no normaliza).
+      expect(fetchMock.requests.some((q) => q.url.includes('users.by'))).toBe(false);
+      expect(fetchMock.requests.filter((q) => new URL(q.url).pathname.endsWith('/api/v1/users')).length).toBeGreaterThan(0);
       expect(llm.calls).toHaveLength(0);
+    });
+
+    it('BE-VOZ-41: un nombre que no coincide vuelve a pedir el nombre (no el número) y a la segunda reconoce', async () => {
+      const callId = uid();
+      await start(callId, identExt);
+      expect(literals(await sayTo(callId, '32 456 789'))).toEqual(['Gracias. Ahora decime tu nombre y apellido.']);
+      expect(literals(await sayTo(callId, 'Juan Gómez'))).toEqual([
+        'No te encontré con ese nombre. Decime de nuevo tu nombre y apellido, por favor.',
+      ]);
+      expect(literals(await sayTo(callId, 'Ana Pérez'))).toEqual(['Hola Ana, sos Empleado.', '¿En qué te ayudo?']);
+      expect((await callOf(callId))!.conversation.userId).toBe(anaId);
+    });
+
+    it('BE-VOZ-43: idField "doc": encuentra el documento cargado con espacios en InvGate (normalizado de los dos lados)', async () => {
+      const tenant = await createTenant(t.prisma, { slug: uniqueSlug('voz-ident-doc') });
+      await createFlow(t.prisma, {
+        name: 'voz identificación por doc',
+        channel: 'voice',
+        nodes: [
+          startNode('start', { noGreeting: true }),
+          node('ident', 'voice_identify', { idLabel: 'documento', idField: 'doc' }),
+          messageNode('no', 'No te pude identificar.'),
+          inputNode('igual', { text: '¿Te ayudo igual?', variableName: 'igual' }),
+        ],
+        edges: [edge('start', 'ident'), edge('ident', 'no', 'unrecognized'), edge('no', 'igual')],
+        assign: [{ tenantId: tenant.id, isStart: true }],
+      });
+      const ext = extNumber();
+      await t.prisma.extension.create({ data: { number: ext, name: 'identificación doc', tenantId: tenant.id } });
+      const callId = uid();
+      expect(literals(await start(callId, ext))).toEqual(['Para identificarte, decime tu número de documento.']);
+      const say = (text: string) => turn({ callId, turnId: uid(), kind: 'user', text, call: callInfo(ext) });
+      expect(literals(await say('30.111.222'))).toEqual(['Gracias. Ahora decime tu nombre y apellido.']);
+      // Está en InvGate (4100) pero ningún usuario de pci tiene ese id → no reconocido.
+      expect(literals(await say('Doc Umento'))).toEqual(['No te pude identificar.', '¿Te ayudo igual?']);
+      const conv = (await callOf(callId))!.conversation;
+      expect((conv.flowState as Record<string, any>).identifiedExternal.invgateId).toBe(4100);
+    });
+
+    it('BE-VOZ-42: número que no identifica a una sola persona activa (repetido o deshabilitada) → vuelve a pedir el número', async () => {
+      const callId = uid();
+      await start(callId, identExt);
+      // Dos personas con 40111222 (una cargada con puntos): no identifica a nadie.
+      expect(literals(await sayTo(callId, '40111222'))[0]).toMatch(/^No pude encontrarte con esos datos/);
+      // La única con 50111222 está deshabilitada: se agotan los intentos.
+      expect(literals(await sayTo(callId, '50111222'))).toEqual(['No te pude identificar.', '¿Te ayudo igual?']);
+      expect((await callOf(callId))!.conversation.userId).toBeNull();
     });
 
     it('BE-VOZ-38: con progress:true avisa "identify" justo al buscar en InvGate, no antes [C65]', async () => {
       const callId = uid();
       const first = await turnWithProgress({ callId, turnId: uid(), kind: 'start', call: callInfo(identExt) });
-      expect(first.progress).toEqual([]); // pedir el legajo no consulta nada
+      expect(first.progress).toEqual([]); // pedir el legajo no avisa nada (el directorio se precarga en silencio)
       const { reply, progress } = await turnWithProgress({ callId, turnId: uid(), kind: 'user', text: '32456789', call: callInfo(identExt) });
       expect(literals(reply)).toEqual(['Gracias. Ahora decime tu nombre y apellido.']);
       expect(progress).toEqual([{ v: 1, kind: 'progress', turnId: expect.any(String), reason: 'identify', expectedMs: 15000 }]);
@@ -655,8 +709,7 @@ describe('Canal de voz: voice.events y voice.turn (BE-VOZ-*)', () => {
       expect(literals(await start(callId, identExt))).toEqual(['Para identificarte, decime tu nombre y apellido.']);
       const r = await sayTo(callId, 'ana peres');
       expect(literals(r)).toEqual(['Hola Ana, sos Empleado.', '¿En qué te ayudo?']);
-      const user = await t.prisma.user.findFirstOrThrow({ where: { email: { equals: people['32456789'].email, mode: 'insensitive' } } });
-      expect((await callOf(callId))!.conversation.userId).toBe(user.id);
+      expect((await callOf(callId))!.conversation.userId).toBe(anaId);
       expect(fetchMock.requests.length).toBe(before);
     });
 

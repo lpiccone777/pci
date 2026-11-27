@@ -403,6 +403,18 @@ imprimiendo solo campos y tipos:
   de la empresa de la llamada. Una coincidencia → reconocido con su rol; ninguna o más de una → un
   intento más y después no reconocido. Con InvGate configurado sigue como arriba. Tests BE-VOZ-23 y
   BE-VOZ-29.
+- [x] **Búsqueda y cruce por id (usuario, 2026-11-27, pendiente de registrar en el contrato):** la
+  prueba en vivo no reconocía a una persona cargada dos veces en InvGate con emails distintos de
+  los de pci. Cambios:
+  - Búsqueda: `findActiveUsersByNormalized` reemplaza a `findActiveUsersBy`. Compara sobre el
+    directorio completo (`GET users`, cacheado 10 min por instancia y precargado al pedir el
+    número), con el número normalizado de los dos lados. Motivo: verificado contra la instancia
+    real que `users.by` ignora el filtro `doc`, y que con `employee_number` no normaliza.
+  - Cruce con pci: por `User.invgateUserId`, no por email.
+  - Un nombre que no coincide vuelve a pedir el nombre, no el número. Los intentos siguen siendo
+    un solo contador para los dos pasos.
+  - El nombre vale si coincide con el de InvGate o con el de pci.
+  - Tests: BE-VOZ-20..22 adaptados, BE-VOZ-41..43 nuevos.
 
 ### H4d — LLM de voz por proveedor [DA10, C53] ✅
 
