@@ -608,8 +608,9 @@ export const VOICEBOT_SETTINGS: SettingDefinition[] = [
     allowedValues: [...VOICE_TTS_PROVIDERS],
     description:
       'minimax: la API de MiniMax. piper: un servidor de piper-tts en el mismo host que el voicebot ' +
-      '(voz rioplatense). Para pasar a piper, cargá y guardá primero la URL de Piper. Cambiar el ' +
-      'proveedor o la voz regraba las frases pregrabadas del voicebot.',
+      '(voz rioplatense). El voicebot levanta Piper al elegir piper y lo baja al volver a minimax. ' +
+      'Para pasar a piper, cargá y guardá primero la URL de Piper. Cambiar el proveedor o la voz ' +
+      'regraba las frases pregrabadas del voicebot.',
   }),
   voicebot('MINIMAX_BASE_URL', {
     key: 'VOICEBOT_MINIMAX_BASE_URL',
@@ -684,8 +685,9 @@ export const VOICEBOT_SETTINGS: SettingDefinition[] = [
     visibleWhen: ONLY_PIPER_TTS,
     requiredWhen: ONLY_PIPER_TTS,
     description:
-      'Servidor HTTP de piper-tts, en el mismo host que el voicebot (otro servicio de su stack). ' +
-      'Obligatoria con Piper. pci no habla con Piper: si no responde, lo informa el health del voicebot.',
+      'Dirección del servidor HTTP de piper-tts, en el mismo host que el voicebot: el voicebot lo ' +
+      'levanta ahí cuando el proveedor es piper y lo baja cuando no. Obligatoria con Piper. pci no ' +
+      'habla con Piper: si no responde, lo informa el health del voicebot.',
   }),
   voicebot('PIPER_VOICE', {
     key: 'VOICEBOT_PIPER_VOICE',
