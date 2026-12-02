@@ -207,7 +207,8 @@ export interface VoiceFlowOutput {
 
 /** Aviso de progreso de un turno de voz (contrato §5.3, C65): pci entra a un paso lento. */
 export interface VoiceProgress {
-  reason: 'source' | 'ticket' | 'identify' | 'webhook' | 'delay';
+  /** `working`: el heartbeat del turno sin un paso lento propio (C69). */
+  reason: 'source' | 'ticket' | 'identify' | 'webhook' | 'delay' | 'working';
   /** Solo con `source`: el nombre para voz de la fuente (`ContextSource.voiceName`). */
   label?: string;
   /** Cuánto puede tardar el paso: el voicebot estira su timeout hasta ahí. */
@@ -3571,8 +3572,9 @@ export class ConversationsService implements OnModuleInit {
       timer = setTimeout(() => resolve(null), timeoutMs);
     });
     announce(); // sin tools la consulta es siempre de verdad
+    // Por voz alcanzan los fragmentos: el LLM de voz responde con ellos (C69, `mode: "retrieve"`).
     const knowledge = await Promise.race([
-      this.contextSourcesService.queryKnowledge(tenantId, contextSourceId, body).catch(() => null),
+      this.contextSourcesService.queryKnowledge(tenantId, contextSourceId, body, { retrieve: true }).catch(() => null),
       timeout,
     ]);
     clearTimeout(timer);

@@ -158,12 +158,13 @@ export class ContextSourceConnectorService implements OnModuleInit {
   }
 
   private async handleQuery(msg: BrokerMessage): Promise<void> {
-    const { type, config, question } = msg.data as {
+    const { type, config, question, retrieve } = msg.data as {
       type: string;
       config: Record<string, unknown>;
       question: string;
+      retrieve?: boolean;
     };
-    const result = await this.query(type, config, question);
+    const result = await this.query(type, config, question, retrieve === true);
 
     if (!msg.replyTo) {
       this.logger.warn('Mensaje de context-source.query sin replyTo: no hay a quién responderle');
@@ -199,10 +200,15 @@ export class ContextSourceConnectorService implements OnModuleInit {
    * definido — `rag`/`n8n` (contrato de request propio de cada servicio) quedan
    * pendientes, ver docs/plan-de-trabajo.md.
    */
-  private async query(type: string, config: Record<string, unknown>, question: string): Promise<ContextSourceQueryResult> {
+  private async query(
+    type: string,
+    config: Record<string, unknown>,
+    question: string,
+    retrieve = false,
+  ): Promise<ContextSourceQueryResult> {
     switch (type) {
       case 'broker':
-        return this.queryBroker(config, question);
+        return this.queryBroker(config, question, retrieve);
       case 'mcp':
         return this.queryMcp(config, question);
       default:
@@ -461,11 +467,19 @@ export class ContextSourceConnectorService implements OnModuleInit {
    * `{rag_id, answer, sources, error}`. Otro `broker` que se conecte debería seguir
    * la misma forma — no hay otro contrato definido todavía (docs/plan-de-trabajo.md,
    * "Connector real por tipo").
+   *
+   * `retrieve` (voz, C69): pide `mode: "retrieve"`. Un RAG que lo entiende (ragAdmin) no genera:
+   * devuelve en ~100 ms los fragmentos (`sources[].text`), que pasan a ser la respuesta, y el LLM
+   * de voz responde con ellos. Uno que no lo entiende contesta como siempre y vale su `answer`.
    */
-  private async queryBroker(config: Record<string, unknown>, question: string): Promise<ContextSourceQueryResult> {
+  private async queryBroker(
+    config: Record<string, unknown>,
+    question: string,
+    retrieve = false,
+  ): Promise<ContextSourceQueryResult> {
     const pattern =
       typeof config.pattern === 'string' && config.pattern.trim() ? config.pattern.trim() : 'context-source.query';
-    const message = { pattern, data: { text: question } };
+    const message = { pattern, data: retrieve ? { text: question, mode: 'retrieve' } : { text: question } };
 
     const start = Date.now();
     try {
@@ -483,9 +497,17 @@ export class ContextSourceConnectorService implements OnModuleInit {
       if (typeof data.error === 'string' && data.error) {
         return { ok: false, message: data.error, latencyMs };
       }
+      const fragments = retrieve ? retrievedFragments(data.sources) : '';
+      if (fragments) {
+        return { ok: true, answer: fragments, message: `Fragmentos en ${latencyMs}ms`, latencyMs };
+      }
       const answer = typeof data.answer === 'string' ? data.answer.trim() : '';
       if (!answer) {
-        return { ok: false, message: 'La fuente respondió sin ningún campo "answer"', latencyMs };
+        const empty =
+          retrieve && Array.isArray(data.sources)
+            ? 'La fuente no encontró fragmentos para la consulta'
+            : 'La fuente respondió sin ningún campo "answer"';
+        return { ok: false, message: empty, latencyMs };
       }
       return { ok: true, answer, message: `Respondió en ${latencyMs}ms`, latencyMs };
     } catch (err) {
@@ -531,4 +553,24 @@ export class ContextSourceConnectorService implements OnModuleInit {
     const reply = await this.broker.request(queueName, outgoing, { timeoutMs });
     return { reply, queueUsed: queueName };
   }
+}
+
+/**
+ * Los fragmentos de una respuesta `mode: "retrieve"` (C69) como texto para el `context` del LLM
+ * de voz: `[archivo]` y el texto de cada uno, en el orden en que vinieron. Vacío si no hay
+ * ninguno con texto (un consumidor que no entiende el modo, o uno que no encontró nada).
+ */
+export function retrievedFragments(sources: unknown): string {
+  if (!Array.isArray(sources)) return '';
+  return sources
+    .map((source) => {
+      if (!source || typeof source !== 'object') return '';
+      const { filename, text } = source as { filename?: unknown; text?: unknown };
+      const body = typeof text === 'string' ? text.trim() : '';
+      if (!body) return '';
+      const name = typeof filename === 'string' && filename.trim() ? `[${filename.trim()}]\n` : '';
+      return `${name}${body}`;
+    })
+    .filter(Boolean)
+    .join('\n\n');
 }

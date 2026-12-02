@@ -3,8 +3,10 @@ import { ValidationPipe } from '@nestjs/common';
 import { json } from 'express';
 import { AppModule } from './app.module';
 import { TENANT_HEADER } from './common/guards/tenant.guard';
+import { teeToLogFile } from './file-log';
 
 async function bootstrap() {
+  teeToLogFile();
   const app = await NestFactory.create(AppModule);
   // El default de Express (100kb) alcanza para el resto de la API, pero no para la carga
   // masiva de usuarios: un archivo de unos pocos miles de filas ya lo supera y Express corta

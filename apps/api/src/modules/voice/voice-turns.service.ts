@@ -21,6 +21,7 @@ import { DELEGATED_PLACEHOLDER } from './voice-literals';
 import { VoiceOutboundService } from './voice-outbound.service';
 import { CallOutboundResult, OUTBOUND_CALL_ID_PREFIX } from './voice-outbound.types';
 import { isShortNegative } from './voice-menu.util';
+import { startVoiceHeartbeat, VoiceHeartbeat } from './voice-heartbeat';
 import { AppConfigService } from '../../config/app-config.service';
 import type { VoiceAction, VoiceProgress, VoiceProgressFn } from '../conversations/conversations.service';
 
@@ -82,9 +83,13 @@ export class VoiceTurnsService implements OnModuleInit {
     const req = (msg.data ?? {}) as VoiceTurnRequest;
     const turnId = typeof req.turnId === 'string' ? req.turnId : '';
     let reply: VoiceTurnReply;
+    let heartbeat: VoiceHeartbeat | undefined;
     try {
       this.assertValidTurn(req);
-      reply = await this.serialize(req.callId, () => this.processTurn(req, startedAt, this.progressEmitter(msg, req)));
+      // C69: mientras no haya respuesta, un `progress` cada 3 s (también esperando en la cola de la llamada).
+      const emit = this.progressEmitter(msg, req);
+      heartbeat = emit ? startVoiceHeartbeat(emit) : undefined;
+      reply = await this.serialize(req.callId, () => this.processTurn(req, startedAt, heartbeat?.progress));
     } catch (err) {
       const code = err instanceof VoiceTurnError ? err.code : 'internal';
       const level = err instanceof VoiceTurnError ? 'warn' : 'error';
@@ -92,6 +97,8 @@ export class VoiceTurnsService implements OnModuleInit {
         `[voz] turno ${turnId || '?'} de ${req.callId ?? '?'}: ${code} (${err instanceof Error ? err.message : err})`,
       );
       reply = { v: 1, turnId, actions: [], awaitInput: true, committed: false, superseded: false, error: code };
+    } finally {
+      heartbeat?.stop();
     }
 
     this.logger.log(

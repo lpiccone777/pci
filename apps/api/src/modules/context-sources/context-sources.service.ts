@@ -299,8 +299,16 @@ export class ContextSourcesService {
    * `Flow` en curso tenga una fuente de verdad vinculada. Mismo patrón RPC por
    * el broker, cola separada (`CONTEXT_SOURCE_QUERY_QUEUE`) — ver
    * `ContextSourceConnectorService.query`.
+   *
+   * `retrieve` (solo el `delegate` por voz, C69): a una fuente `broker` le pide los fragmentos sin
+   * generar (`mode: "retrieve"`); si no lo entiende, vale su respuesta de siempre.
    */
-  async queryKnowledge(tenantId: string, contextSourceId: string, question: string): Promise<ContextSourceQueryResult> {
+  async queryKnowledge(
+    tenantId: string,
+    contextSourceId: string,
+    question: string,
+    opts: { retrieve?: boolean } = {},
+  ): Promise<ContextSourceQueryResult> {
     try {
       // A diferencia de `testConnection` (detrás de un controller: una excepción acá
       // se traduce sola en un 404 HTTP), esto corre en medio de una conversación —
@@ -308,7 +316,11 @@ export class ContextSourcesService {
       const { type, config } = await this.getResolvedConfig(tenantId, contextSourceId);
       const reply = await this.broker.request(
         CONTEXT_SOURCE_QUERY_QUEUE,
-        { pattern: 'context-source.query', data: { type, config, question }, tenantId },
+        {
+          pattern: 'context-source.query',
+          data: { type, config, question, ...(opts.retrieve ? { retrieve: true } : {}) },
+          tenantId,
+        },
         { timeoutMs: QUERY_TIMEOUT_MS },
       );
       return reply.data as ContextSourceQueryResult;
