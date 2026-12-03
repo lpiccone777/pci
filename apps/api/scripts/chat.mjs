@@ -9,6 +9,8 @@
  *   pnpm --filter api chat -- --tenant <id>      (fija una empresa puntual)
  *   pnpm --filter api chat -- --route            (rutea por la membresía del teléfono:
  *                                                 una → directo; varias → selector; ninguna → sistema)
+ *   pnpm --filter api chat -- --from <tel>       (escribe como ese teléfono; default: CHAT_FROM
+ *                                                 del entorno o de apps/api/.env, si no uno ficticio)
  *
  * Comandos dentro del chat:
  *   /reset   cierra la conversación y arranca de cero (vuelve al inicio del flujo)
@@ -24,8 +26,26 @@ function arg(name, fallback) {
   return i >= 0 && args[i + 1] ? args[i + 1] : fallback;
 }
 
+/**
+ * Variable del entorno o, si no está, del .env de apps/api (ignorado por git). El script no pasa
+ * por Nest, que es el que normalmente carga ese archivo.
+ */
+async function readLocalEnv(key) {
+  if (process.env[key]) return process.env[key];
+  try {
+    const { readFile } = await import('node:fs/promises');
+    const env = await readFile(new URL('../.env', import.meta.url), 'utf8');
+    const line = env.split(/\r?\n/).find((l) => l.trim().startsWith(`${key}=`));
+    return line?.slice(line.indexOf('=') + 1).trim().replace(/^["']|["']$/g, '') || null;
+  } catch {
+    return null;
+  }
+}
+
 const API = arg('api', process.env.API_URL || 'http://localhost:3001');
-const FROM = arg('from', '+5491100000001');
+// Teléfono con el que "escribe" el chat: --from, o CHAT_FROM (entorno o apps/api/.env), o uno
+// ficticio. Tu número real va en CHAT_FROM del .env, nunca como default en este archivo.
+const FROM = arg('from', (await readLocalEnv('CHAT_FROM')) || '+5491100000001');
 // /conversations/simulate ahora exige JwtAuthGuard (era el hueco BE-SEC-01). El script firma
 // un token él mismo con el JWT_SECRET local (mismo truco que `tokenFor` en los e2e) para el
 // admin del seed — o usá `--token <jwt>` / API_TOKEN si apuntás a una API que no es la local.
@@ -66,16 +86,8 @@ async function resolveTenant() {
 }
 
 /** JWT_SECRET del entorno o del .env de apps/api (el script no pasa por Nest, que sí lo carga). */
-async function readJwtSecret() {
-  if (process.env.JWT_SECRET) return process.env.JWT_SECRET;
-  try {
-    const { readFile } = await import('node:fs/promises');
-    const env = await readFile(new URL('../.env', import.meta.url), 'utf8');
-    const line = env.split('\n').find((l) => l.trim().startsWith('JWT_SECRET='));
-    return line?.slice(line.indexOf('=') + 1).trim().replace(/^["']|["']$/g, '') || null;
-  } catch {
-    return null;
-  }
+function readJwtSecret() {
+  return readLocalEnv('JWT_SECRET');
 }
 
 /** Sin --token/API_TOKEN: firma un JWT del admin del seed, igual que `tokenFor` en los e2e. */
