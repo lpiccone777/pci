@@ -129,7 +129,7 @@ function normalize(s: string): string {
  * Forma de un incidente en el mock. `id`/`status_id` alcanzan para lo que prueba
  * `ticket_create`; el resto lo lee el `ticket_query` rediseñado (2026-08-28), que lista los
  * tickets ABIERTOS del cliente en vivo y después muestra el detalle de uno:
- *  - `user_id`: dueño. `buildTicketDetailText` devuelve "no encontrado" si no matchea el
+ *  - `user_id`: dueño. `buildTicketDetail` devuelve "no encontrado" si no matchea el
  *    customer que pregunta, así nadie ve el ticket de otro adivinando un id bajo.
  *  - `title`/`created_at`: fila de la lista y encabezado del detalle.
  *  - `priority_id`/`assigned_id`/`comments`: solo el detalle.
@@ -501,7 +501,7 @@ describe('1.22 Integración InvGate (BE-IG-*)', () => {
     expect(lista.body.reply).toContain('Mi propio ticket');
     expect(lista.body.reply).not.toContain('Ticket de otra persona');
 
-    // Tipea a mano el id del ticket ajeno: `buildTicketDetailText` valida el dueño y no lo
+    // Tipea a mano el id del ticket ajeno: `buildTicketDetail` valida el dueño y no lo
     // muestra — vuelve a la lista en vez de filtrar datos de otro cliente.
     const intento = await http(t)
       .post('/conversations/simulate').set('Authorization', `Bearer ${t.authToken}`)

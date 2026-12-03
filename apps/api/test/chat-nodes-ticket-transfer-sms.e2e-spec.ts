@@ -65,6 +65,7 @@ import {
   inputNode,
   ticketCreateNode,
   ticketQueryNode,
+  menuNode,
   transferAgentNode,
   smsNode,
   edge,
@@ -98,7 +99,7 @@ interface InvgateMockCatalog {
 /**
  * Incidente del mock. `id`/`status_id` alcanzan para `ticket_create`; el resto lo lee el
  * `ticket_query` rediseñado (2026-08-28), que lista los tickets ABIERTOS del cliente en vivo
- * y después muestra el detalle de uno. `user_id` es el dueño: `buildTicketDetailText` da
+ * y después muestra el detalle de uno. `user_id` es el dueño: `buildTicketDetail` da
  * "no encontrado" si no matchea el cliente que pregunta.
  */
 interface MockIncident {
@@ -686,7 +687,7 @@ describe('2.3 Nodos del motor — ticket_create/ticket_query, transfer_agent, sm
     }
 
     /** Usuario conocido ya vinculado a InvGate (`invgateUserId`), con un flujo de un solo `ticket_query`. */
-    async function setupTicketQueryUser(label: string, customerId: number) {
+    async function setupTicketQueryUser(label: string, customerId: number, endText?: string) {
       const role = await createRole(t.prisma, { tenantId: tenantTkc.id, name: label });
       const phone = uniquePhone();
       const user = await createUser(t.prisma, {
@@ -698,7 +699,7 @@ describe('2.3 Nodos del motor — ticket_create/ticket_query, transfer_agent, sm
       });
       await createFlow(t.prisma, {
         name: `F-${label}`,
-        nodes: [startNode('s'), ticketQueryNode('tq', {}), endNode('e')],
+        nodes: [startNode('s'), ticketQueryNode('tq', {}), endNode('e', endText)],
         edges: [edge('s', 'tq', 'known'), edge('tq', 'e')],
         assign: [{ tenantId: tenantTkc.id, isStart: true, roleIds: [role.id] }],
       });
@@ -782,7 +783,7 @@ describe('2.3 Nodos del motor — ticket_create/ticket_query, transfer_agent, sm
         expect(lista.body.reply).toContain('El mío');
         expect(lista.body.reply).not.toContain('El de otra persona');
 
-        // Adivinar el id ajeno no alcanza: `buildTicketDetailText` valida el dueño.
+        // Adivinar el id ajeno no alcanza: no está en la lista, y `buildTicketDetail` además valida el dueño.
         const intento = await simulate(phone, tenantTkc.id, '1021');
         expect(intento.status).toBe(201);
         expect(intento.body.reply).not.toContain('El de otra persona');
@@ -843,6 +844,157 @@ describe('2.3 Nodos del motor — ticket_create/ticket_query, transfer_agent, sm
         expect(vuelta.status).toBe(201);
         expect(vuelta.body.reply).toContain('Elegí un ticket:');
         expect(vuelta.body.reply).toContain('Ticket navegable');
+      });
+    });
+
+    it('CHAT-N-TKQ-06: la lista termina en "Volver", que sale por la arista del nodo; el número de orden también elige', async () => {
+      const customerId = 816;
+      const { phone } = await setupTicketQueryUser('TKQ-06', customerId, 'Saliste de tus tickets.');
+
+      await withInvgate({}, async (mock) => {
+        mock.incidents.set(1040, { id: 1040, status_id: 1, user_id: customerId, title: 'Impresora', created_at: 1_000 });
+
+        const lista = await simulate(phone, tenantTkc.id, 'mis tickets');
+        expect(lista.body.reply).toContain('Impresora');
+        expect(lista.body.reply).toContain('Volver');
+
+        // "1" = primera fila (lo que tipea quien ve la lista degradada a texto numerado).
+        const detalle = await simulate(phone, tenantTkc.id, '1');
+        expect(detalle.body.reply).toContain('Ticket #1040');
+
+        await simulate(phone, tenantTkc.id, '__volver'); // del detalle a la lista
+        const salida = await simulate(phone, tenantTkc.id, '__volver'); // fila "Volver" de la lista
+        expect(salida.body.reply).toContain('Saliste de tus tickets.');
+        expect(salida.body.reply).not.toContain('Elegí un ticket:');
+      });
+    });
+
+    it('CHAT-N-TKQ-06b: si llegó desde un menú, "Volver" de la lista vuelve a ese menú', async () => {
+      const customerId = 817;
+      const role = await createRole(t.prisma, { tenantId: tenantTkc.id, name: 'TKQ-06B' });
+      const phone = uniquePhone();
+      await createUser(t.prisma, {
+        email: uniqueEmail('tkq-06b'),
+        phone,
+        firstName: 'TKQ-06B',
+        invgateUserId: String(customerId),
+        memberships: [{ tenantId: tenantTkc.id, roleId: role.id }],
+      });
+      await createFlow(t.prisma, {
+        name: 'F-TKQ-06B',
+        nodes: [
+          startNode('s'),
+          menuNode('m', { text: 'Menú principal', options: [{ value: '1', label: 'Mis tickets' }] }),
+          ticketQueryNode('tq', {}),
+          endNode('e', 'Fin del flujo.'),
+        ],
+        edges: [edge('s', 'm', 'known'), edge('m', 'tq', '1'), edge('tq', 'e')],
+        assign: [{ tenantId: tenantTkc.id, isStart: true, roleIds: [role.id] }],
+      });
+
+      await withInvgate({}, async (mock) => {
+        mock.incidents.set(1045, { id: 1045, status_id: 1, user_id: customerId, title: 'Monitor', created_at: 1_000 });
+
+        const menu = await simulate(phone, tenantTkc.id, 'hola');
+        expect(menu.body.reply).toContain('Menú principal');
+        const lista = await simulate(phone, tenantTkc.id, '1');
+        expect(lista.body.reply).toContain('Monitor');
+
+        const vuelta = await simulate(phone, tenantTkc.id, '__volver');
+        expect(vuelta.body.reply).toContain('Menú principal');
+        expect(vuelta.body.reply).not.toContain('Fin del flujo.');
+      });
+    });
+
+    it('CHAT-N-TKQ-07: texto que no es una fila de la lista no se consulta en InvGate', async () => {
+      const customerId = 818;
+      const { phone } = await setupTicketQueryUser('TKQ-07', customerId);
+
+      // Con el GET puntual caído: si "hola" llegara a InvGate, la respuesta sería la de error.
+      await withInvgate({ failGetIncident: true }, async (mock) => {
+        mock.incidents.set(1050, { id: 1050, status_id: 1, user_id: customerId, title: 'Mouse', created_at: 1_000 });
+
+        await simulate(phone, tenantTkc.id, 'mis tickets');
+        const intento = await simulate(phone, tenantTkc.id, 'hola');
+        expect(intento.body.reply).toContain('No reconocí esa opción.');
+        expect(intento.body.reply).not.toContain('No pude consultar');
+      });
+    });
+
+    it('CHAT-N-TKQ-08: si InvGate falla al traer el detalle, lo dice en vez de "No reconocí esa opción"', async () => {
+      const customerId = 819;
+      const { phone } = await setupTicketQueryUser('TKQ-08', customerId);
+
+      await withInvgate({ failGetIncident: true }, async (mock) => {
+        mock.incidents.set(1060, { id: 1060, status_id: 1, user_id: customerId, title: 'Teclado', created_at: 1_000 });
+
+        await simulate(phone, tenantTkc.id, 'mis tickets');
+        const res = await simulate(phone, tenantTkc.id, '1060');
+        expect(res.body.reply).toContain('No pude consultar ese ticket en InvGate');
+        expect(res.body.reply).not.toContain('No reconocí esa opción.');
+        expect(res.body.reply).toContain('Elegí un ticket:'); // vuelve a ofrecer la lista
+      });
+    });
+
+    it('CHAT-N-TKQ-09: un comentario largo se recorta en el detalle y "Comentario completo" lo muestra paginado', async () => {
+      const customerId = 820;
+      const { phone } = await setupTicketQueryUser('TKQ-09', customerId);
+      // ~2600 caracteres: no entra en el detalle (tope 1000) ni en una sola página del completo.
+      const longComment = `INICIO ${'palabra '.repeat(320)}FIN-DEL-COMENTARIO`;
+
+      await withInvgate({}, async (mock) => {
+        mock.incidents.set(1070, {
+          id: 1070,
+          status_id: 1,
+          user_id: customerId,
+          title: 'Servidor lento',
+          created_at: 1_000,
+          comments: [{ id: 1, message: longComment, customer_visible: true, created_at: '2026-11-01T10:00:00Z' }],
+        });
+
+        await simulate(phone, tenantTkc.id, 'mis tickets');
+        const detalle = await simulate(phone, tenantTkc.id, '1070');
+        expect(detalle.body.reply).toContain('Último comentario: INICIO');
+        expect(detalle.body.reply).toContain('…');
+        expect(detalle.body.reply).not.toContain('FIN-DEL-COMENTARIO');
+        expect(detalle.body.reply).toContain('Comentario completo');
+
+        const pagina1 = await simulate(phone, tenantTkc.id, '__comentario_completo');
+        expect(pagina1.body.reply).toContain('Comentario completo del ticket #1070 (1/');
+        expect(pagina1.body.reply).toContain('Seguir leyendo');
+        expect(pagina1.body.reply).toContain('Volver a la lista');
+
+        let pagina = pagina1;
+        for (let i = 0; i < 5 && !pagina.body.reply.includes('FIN-DEL-COMENTARIO'); i++) {
+          pagina = await simulate(phone, tenantTkc.id, '__seguir_leyendo');
+        }
+        expect(pagina.body.reply).toContain('FIN-DEL-COMENTARIO');
+        expect(pagina.body.reply).not.toContain('Seguir leyendo'); // última página
+
+        const vuelta = await simulate(phone, tenantTkc.id, '__volver');
+        expect(vuelta.body.reply).toContain('Elegí un ticket:');
+        expect(vuelta.body.reply).toContain('Servidor lento');
+      });
+    });
+
+    it('CHAT-N-TKQ-09b: un comentario que entra entero no ofrece "Comentario completo"', async () => {
+      const customerId = 821;
+      const { phone } = await setupTicketQueryUser('TKQ-09B', customerId);
+
+      await withInvgate({}, async (mock) => {
+        mock.incidents.set(1080, {
+          id: 1080,
+          status_id: 1,
+          user_id: customerId,
+          title: 'Wifi',
+          created_at: 1_000,
+          comments: [{ id: 1, message: 'Ya lo estamos revisando.', customer_visible: true, created_at: '2026-11-01T10:00:00Z' }],
+        });
+
+        await simulate(phone, tenantTkc.id, 'mis tickets');
+        const detalle = await simulate(phone, tenantTkc.id, '1080');
+        expect(detalle.body.reply).toContain('Último comentario: Ya lo estamos revisando.');
+        expect(detalle.body.reply).not.toContain('Comentario completo');
       });
     });
   });

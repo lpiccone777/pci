@@ -252,11 +252,17 @@
       InvGate hacia nosotros). Ahora consulta EN VIVO: `InvgateService.listCustomerIncidents()`
       (`GET incidents.by.customer` — único endpoint de esta API que lista por cliente, no está en
       la doc pública de referencia, confirmado contra la instancia real) arma una lista
-      interactiva de los tickets abiertos del usuario (más recientes primero, tope 10 por el
-      límite de WhatsApp de filas por mensaje); al elegir uno, `buildTicketDetailText()` trae el
+      interactiva de los tickets abiertos del usuario (más recientes primero, tope 9 + una fila
+      "Volver" por el límite de 10 filas de WhatsApp; "Volver" vuelve al menú anterior si vino de
+      uno, si no sigue por la arista del nodo). Solo se acepta una fila de esa lista (id o número
+      de orden): el texto libre no se consulta en InvGate. Al elegir uno, `buildTicketDetail()` trae el
       incidente puntual (`GET incident`) con estado/prioridad/fecha/agente asignado, verificando
       que le pertenezca al mismo cliente antes de mostrarlo (si no, "no encontrado" — evita que
-      alguien vea el ticket de otra persona adivinando un id). Con botón "Volver a la lista"
+      alguien vea el ticket de otra persona adivinando un id). Si InvGate no responde, lo dice
+      (antes decía "No reconocí esa opción"). El detalle entra siempre en 1000 caracteres (tope de
+      1024 de WhatsApp para mensajes con botones): si el último comentario no entra se recorta y
+      aparece el botón "Comentario completo", que lo muestra paginado ("Seguir leyendo") con
+      "Volver a la lista" (2026-12-03). Con botón "Volver a la lista"
 - [~] **Actualizar tickets con respuestas del usuario** — `InvgateService.addComment()`/
       `updateIncident()` existen y funcionan, pero **deliberadamente sin gancho automático**
       todavía: el único lugar donde el bot detecta que el usuario habla de un ticket existente

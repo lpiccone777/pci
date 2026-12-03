@@ -73,7 +73,7 @@ export const conditionNode = (
 export const ticketCreateNode = (id: string, data: Record<string, unknown> = {}): FlowNode =>
   node(id, 'ticket_create', data);
 
-/** ticket_query: data.ticketIdVariable (o usa flowState.lastTicketId). */
+/** ticket_query: sin configuración; lista en vivo los tickets abiertos del usuario en InvGate. */
 export const ticketQueryNode = (id: string, data: Record<string, unknown> = {}): FlowNode =>
   node(id, 'ticket_query', data);
 

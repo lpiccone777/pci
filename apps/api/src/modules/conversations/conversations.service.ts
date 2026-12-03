@@ -261,6 +261,65 @@ const BACK_OPTION_VALUE = '__volver';
  * 10 filas (ver `buildMenuInteractive` y `TwilioWhatsAppService`). */
 const MAX_TICKET_LIST_ROWS = 10;
 
+/** Filas de tickets de la lista de `ticket_query`: una menos que el tope, la última es "Volver". */
+const MAX_TICKET_ROWS = MAX_TICKET_LIST_ROWS - 1;
+
+/**
+ * Largo máximo del texto de un mensaje de `ticket_query` que lleva botones o lista. WhatsApp
+ * corta el cuerpo de un quick-reply / list-picker en 1024 caracteres: pasado eso Twilio
+ * rechaza el Content Template y `sendText` degrada a texto plano, perdiendo los botones.
+ * Margen de 24 para el saneo y algún texto encadenado de antes.
+ */
+const TICKET_MESSAGE_MAX = 1000;
+
+/** Botón del detalle de un ticket cuyo último comentario quedó recortado. */
+const FULL_COMMENT_OPTION_VALUE = '__comentario_completo';
+/** Botón de la página siguiente del comentario completo, cuando no entra en un solo mensaje. */
+const NEXT_PAGE_OPTION_VALUE = '__seguir_leyendo';
+
+/** Ids sintéticos de botones/filas: navegación, nunca texto libre del usuario. */
+const SYNTHETIC_OPTION_VALUES = new Set([BACK_OPTION_VALUE, FULL_COMMENT_OPTION_VALUE, NEXT_PAGE_OPTION_VALUE]);
+
+/**
+ * Parte un texto largo en páginas de hasta `size` caracteres, cortando preferentemente en un
+ * salto de línea o un espacio (si hay uno en la segunda mitad de la página) para no partir
+ * palabras. Usado por el comentario completo de `ticket_query`.
+ */
+function splitIntoPages(text: string, size: number): string[] {
+  const pages: string[] = [];
+  let rest = text.trim();
+  while (rest.length > size) {
+    let cut = rest.lastIndexOf('\n', size);
+    if (cut < size / 2) cut = rest.lastIndexOf(' ', size);
+    if (cut < size / 2) cut = size;
+    pages.push(rest.slice(0, cut).trimEnd());
+    rest = rest.slice(cut).trimStart();
+  }
+  if (rest) pages.push(rest);
+  return pages;
+}
+
+/** Recorta `text` a `max` caracteres (con "…"), cortando en el último espacio si queda cerca. */
+function truncateAtWord(text: string, max: number): string {
+  if (text.length <= max) return text;
+  const room = Math.max(max - 1, 0);
+  const cut = text.lastIndexOf(' ', room);
+  return `${text.slice(0, cut > room * 0.7 ? cut : room).trimEnd()}…`;
+}
+
+/** Resultado de buscar el detalle de un ticket para `ticket_query`. */
+type TicketDetailResult =
+  | {
+      kind: 'ok';
+      text: string;
+      /** Comentario completo, solo si el del detalle quedó recortado. */
+      fullComment: { label: string; text: string } | null;
+    }
+  /** No existe o es de otro cliente: para el usuario, lo mismo. */
+  | { kind: 'not_found' }
+  /** InvGate no respondió (caído, timeout, error de auth): no es culpa del usuario. */
+  | { kind: 'error' };
+
 /** Nombres de estado de InvGate que cuentan como "cerrado" para el nodo
  * `ticket_query`. InvGate no expone un flag booleano de cerrado/abierto — el
  * catálogo de estados es texto libre configurable por cada instancia — así
@@ -1176,7 +1235,8 @@ export class ConversationsService implements OnModuleInit {
     // "volver" y matchearía por substring contra CANCEL_HINT_WORDS — pero es una
     // navegación de menú, nunca un pedido de cancelar/cerrar la charla. Se excluye
     // por igualdad exacta antes de aplicar la heurística de texto libre.
-    if (normalized === BACK_OPTION_VALUE) return false;
+    // Lo mismo con los demás ids sintéticos (botones de `ticket_query`).
+    if (SYNTHETIC_OPTION_VALUES.has(normalized)) return false;
     return ConversationsService.CANCEL_HINT_WORDS.some((w) => normalized.includes(w));
   }
 
@@ -1817,10 +1877,10 @@ export class ConversationsService implements OnModuleInit {
     const open = withStatus
       .filter((x) => isOpenTicketStatus(x.statusName))
       .sort((a, b) => Number(b.inc.created_at ?? 0) - Number(a.inc.created_at ?? 0));
-    const shown = open.slice(0, MAX_TICKET_LIST_ROWS);
+    const shown = open.slice(0, MAX_TICKET_ROWS);
     if (!shown.length) return { interactive: null, truncated: false };
 
-    const rows = shown.map(({ inc, statusName }) => {
+    const rows: { id: string; title: string; description?: string }[] = shown.map(({ inc, statusName }) => {
       const ref = (inc.pretty_id as string | undefined) ?? `#${inc.id}`;
       return {
         id: String(inc.id),
@@ -1828,6 +1888,8 @@ export class ConversationsService implements OnModuleInit {
         description: statusName.slice(0, 72),
       };
     });
+    // Salida del nodo sin elegir ningún ticket (ver el paso "elegir ticket" en `ticket_query`).
+    rows.push({ id: BACK_OPTION_VALUE, title: 'Volver' });
 
     return {
       interactive: { type: 'list', body: 'Elegí un ticket:', buttonText: 'Ver tickets', rows },
@@ -1846,11 +1908,31 @@ export class ConversationsService implements OnModuleInit {
    * criterio que el filtro por `tenantId` en el resto de los accesos a `Ticket`:
    * `body` puede ser cualquier texto tipeado a mano, no solo el id de una fila
    * que se le mostró, así que sin este chequeo cualquiera podría ver el ticket
-   * de otra persona adivinando un id bajo).
+   * de otra persona adivinando un id bajo). Hoy el nodo ya solo pide ids que estaban en la
+   * lista que se le mostró, pero este chequeo queda como segunda barrera.
+   *
+   * Distingue "no existe / no es tuyo" (`not_found`) de "InvGate no respondió" (`error`):
+   * antes las dos cosas terminaban en "No reconocí esa opción", y un usuario que había
+   * tocado una fila válida creía haberse equivocado él.
+   *
+   * El texto entra siempre en `TICKET_MESSAGE_MAX`: si el último comentario no entra, se
+   * recorta y vuelve aparte en `fullComment` para el botón "Comentario completo".
    */
-  private async buildTicketDetailText(incidentId: string, customerId: number): Promise<string | null> {
-    const incident = await this.invgateService.getIncident(incidentId, { includeComments: true }).catch(() => null);
-    if (!incident || Number(incident.user_id) !== customerId) return null;
+  private async buildTicketDetail(incidentId: string, customerId: number): Promise<TicketDetailResult> {
+    let incident: Awaited<ReturnType<InvgateService['getIncident']>> | null;
+    try {
+      incident = await this.invgateService.getIncident(incidentId, { includeComments: true });
+    } catch (err) {
+      // `InvgateService.send` arma "InvGate API error <status>: ..." para las respuestas no-OK:
+      // un 404 es "no existe" (no le echamos la culpa a InvGate); el resto es una falla real.
+      const message = (err as Error).message ?? '';
+      if (/InvGate API error 404\b/.test(message)) return { kind: 'not_found' };
+      this.logger.warn(`No se pudo traer el ticket ${incidentId} de InvGate: ${message}`);
+      return { kind: 'error' };
+    }
+    if (!incident || incident.id === undefined || Number(incident.user_id) !== customerId) {
+      return { kind: 'not_found' };
+    }
 
     const [statusName, priorityName, assignedName, lastComment] = await Promise.all([
       incident.status_id !== undefined ? this.invgateService.getStatusName(incident.status_id) : Promise.resolve('sin definir'),
@@ -1864,21 +1946,28 @@ export class ConversationsService implements OnModuleInit {
     const ref = (incident.pretty_id as string | undefined) ?? `#${incident.id}`;
     const created = incident.created_at ? new Date(String(incident.created_at)).toLocaleDateString('es-AR') : 'sin dato';
 
-    const lines = [
-      `Ticket ${ref}: ${incident.title ?? ''}`,
+    const header = [
+      `Ticket ${ref}: ${truncateAtWord(String(incident.title ?? ''), 150)}`,
       `Estado: ${statusName}`,
       `Prioridad: ${priorityName}`,
       `Creado: ${created}`,
       `Asignado a: ${assignedName ?? 'sin asignar'}`,
-    ];
-    lines.push(
-      lastComment
-        ? lastComment.authorName
-          ? `Último comentario (${lastComment.authorName}): ${lastComment.text}`
-          : `Último comentario: ${lastComment.text}`
-        : 'Sin comentarios aún.',
-    );
-    return lines.join('\n');
+    ].join('\n');
+
+    if (!lastComment) {
+      return { kind: 'ok', text: `${header}\nSin comentarios aún.`, fullComment: null };
+    }
+
+    const by = lastComment.authorName ? ` (${lastComment.authorName})` : '';
+    const label = `Último comentario${by}: `;
+    const room = TICKET_MESSAGE_MAX - header.length - 1 - label.length;
+    const preview = truncateAtWord(lastComment.text, room);
+    return {
+      kind: 'ok',
+      text: `${header}\n${label}${preview}`,
+      fullComment:
+        preview === lastComment.text ? null : { label: `Comentario completo del ticket ${ref}${by}`, text: lastComment.text },
+    };
   }
 
   /**
@@ -2637,13 +2726,14 @@ export class ConversationsService implements OnModuleInit {
       }
 
       case 'ticket_query': {
-        // Tres pasos, mismo idioma que `menu`/`input` (`flowState.__awaiting` +
-        // `waitForInput`): (1) primera llegada, lista EN VIVO los tickets abiertos
-        // del usuario contra InvGate (no la tabla local `Ticket` — su estado
-        // cacheado puede estar desactualizado, ver `buildOpenTicketsList`); (2) elige
-        // uno, se muestra el detalle con un botón "Volver a la lista"; (3) si toca
-        // ese botón vuelve a (1), cualquier otra respuesta sigue de largo por la
-        // arista del nodo (igual que `input`).
+        // Pasos, mismo idioma que `menu`/`input` (`flowState.__awaiting` + `waitForInput`):
+        // (1) primera llegada: lista EN VIVO los tickets abiertos del usuario contra InvGate
+        // (no la tabla local `Ticket`, cuyo estado cacheado puede estar desactualizado, ver
+        // `buildOpenTicketsList`), con una última fila "Volver"; (2) elige uno: se muestra el
+        // detalle con "Volver a la lista" y, si el último comentario no entró entero,
+        // "Comentario completo"; (3) el comentario completo, paginado con "Seguir leyendo" si
+        // no entra en un mensaje. "Volver a la lista" desde (2) o (3) vuelve a (1); cualquier
+        // otra respuesta sigue de largo por la arista del nodo (igual que `input`).
         const awaitingThisNode = flowState.__awaiting === node.id;
         const step = flowState.__ticketQueryStep;
 
@@ -2653,11 +2743,17 @@ export class ConversationsService implements OnModuleInit {
           return this.resolveInvgateCustomerId(user.id, from);
         };
 
+        const clearCommentState = () => {
+          delete flowState.__ticketQueryComment;
+          delete flowState.__ticketQueryCommentPage;
+        };
+
         const clearTicketQueryState = () => {
           delete flowState.__awaiting;
           delete flowState.__ticketQueryStep;
           delete flowState.__ticketQueryListCache;
           delete flowState.__ticketQueryListTruncated;
+          clearCommentState();
         };
 
         /**
@@ -2675,6 +2771,7 @@ export class ConversationsService implements OnModuleInit {
          * tickets al día.
          */
         const renderTicketList = async (prefix?: string): Promise<NodeExecutionResult> => {
+          clearCommentState();
           let interactive = flowState.__ticketQueryListCache as WhatsAppInteractive | undefined;
           let truncated = !!flowState.__ticketQueryListTruncated;
 
@@ -2702,7 +2799,7 @@ export class ConversationsService implements OnModuleInit {
           flowState.__awaiting = node.id;
           flowState.__ticketQueryStep = 'select';
           const notice = truncated
-            ? `Tenés más de ${MAX_TICKET_LIST_ROWS} tickets abiertos, te muestro los ${MAX_TICKET_LIST_ROWS} más recientes.\n\n`
+            ? `Tenés más de ${MAX_TICKET_ROWS} tickets abiertos, te muestro los ${MAX_TICKET_ROWS} más recientes.\n\n`
             : '';
           return {
             responseText: (prefix ?? '') + notice + 'Elegí un ticket:',
@@ -2712,36 +2809,97 @@ export class ConversationsService implements OnModuleInit {
           };
         };
 
-        if (awaitingThisNode && step === 'detail') {
-          if (body.trim() === BACK_OPTION_VALUE) {
-            return renderTicketList();
-          }
+        /** Página `page` del comentario completo guardado en `flowState.__ticketQueryComment`. */
+        const renderCommentPage = (page: number): NodeExecutionResult => {
+          const comment = flowState.__ticketQueryComment as { label: string; text: string };
+          // Lugar para el encabezado ("... (2/3):"): el título del ticket no entra acá, solo
+          // la referencia y el autor, así que 150 alcanza de sobra.
+          const pages = splitIntoPages(comment.text, TICKET_MESSAGE_MAX - 150);
+          const current = Math.min(Math.max(page, 0), pages.length - 1);
+          const counter = pages.length > 1 ? ` (${current + 1}/${pages.length})` : '';
+          const text = `${comment.label}${counter}:\n${pages[current]}`;
+          const hasNext = current < pages.length - 1;
+
+          flowState.__ticketQueryStep = 'comment';
+          flowState.__ticketQueryCommentPage = current;
+          return {
+            responseText: text,
+            interactive: {
+              type: 'button',
+              body: text,
+              buttons: [
+                ...(hasNext ? [{ id: NEXT_PAGE_OPTION_VALUE, title: 'Seguir leyendo' }] : []),
+                { id: BACK_OPTION_VALUE, title: 'Volver a la lista' },
+              ],
+            },
+            waitForInput: true,
+            flowState,
+          };
+        };
+
+        /** Sale del nodo: a "Volver" de la lista lo lleva al menú anterior, si vino de uno. */
+        const leaveNode = (toPreviousMenu: boolean): NodeExecutionResult => {
           clearTicketQueryState();
+          const menuStack: MenuStackEntry[] = flowState.__menuStack || [];
+          if (toPreviousMenu && menuStack.length) return this.navigateMenuBack(flowState, menuStack, flowId);
           return { flowState };
+        };
+
+        if (awaitingThisNode && (step === 'detail' || step === 'comment')) {
+          const choice = body.trim();
+          if (choice === BACK_OPTION_VALUE) return renderTicketList();
+          if (step === 'detail' && choice === FULL_COMMENT_OPTION_VALUE && flowState.__ticketQueryComment) {
+            return renderCommentPage(0);
+          }
+          if (step === 'comment' && choice === NEXT_PAGE_OPTION_VALUE && flowState.__ticketQueryComment) {
+            return renderCommentPage(Number(flowState.__ticketQueryCommentPage ?? 0) + 1);
+          }
+          return leaveNode(false);
         }
 
         if (awaitingThisNode) {
-          // Paso "elegir ticket": `body` es el id de InvGate de la fila tocada, o
-          // tipeado a mano — por eso `buildTicketDetailText` verifica que el
-          // incidente encontrado le pertenezca a ESTE `customerId` antes de
-          // mostrarlo (si no, cualquiera podría ver el ticket de otra persona
-          // adivinando un id bajo).
+          // Paso "elegir ticket": solo vale una fila de la lista que se le mostró — por su id
+          // (lo que manda WhatsApp al tocarla), tipeado a mano (con o sin "#"), o por su número
+          // de orden (lo que ve si la lista se degradó a texto numerado, ver
+          // `TwilioWhatsAppService.appendInteractiveAsText`). Cualquier otra cosa no llega a
+          // InvGate: antes todo texto libre se consultaba como id de incidente.
+          const listRows = ((flowState.__ticketQueryListCache as WhatsAppInteractive | undefined)?.type === 'list'
+            ? (flowState.__ticketQueryListCache as Extract<WhatsAppInteractive, { type: 'list' }>).rows
+            : []) as { id: string }[];
+          if (!listRows.length) return renderTicketList();
+
+          const typed = body.trim().replace(/^#/, '');
+          const position = /^\d+$/.test(typed) ? Number(typed) : NaN;
+          const picked =
+            listRows.find((r) => r.id === typed) ??
+            (position >= 1 && position <= listRows.length ? listRows[position - 1] : undefined);
+
+          if (!picked) return renderTicketList('No reconocí esa opción. ');
+          if (picked.id === BACK_OPTION_VALUE) return leaveNode(true);
+
           const customerId = await resolveCustomerId();
           if (!customerId) return renderTicketList();
 
-          const selectedRef = body.trim();
-          const detailText = await this.buildTicketDetailText(selectedRef, customerId);
-          if (!detailText) {
-            return renderTicketList('No reconocí esa opción. ');
+          const detail = await this.buildTicketDetail(picked.id, customerId);
+          if (detail.kind === 'error') {
+            return renderTicketList('No pude consultar ese ticket en InvGate en este momento. Probá de nuevo en un rato.\n\n');
+          }
+          if (detail.kind === 'not_found') {
+            return renderTicketList('No encontré ese ticket entre los tuyos. ');
           }
 
           flowState.__ticketQueryStep = 'detail';
+          if (detail.fullComment) flowState.__ticketQueryComment = detail.fullComment;
+          else clearCommentState();
           return {
-            responseText: detailText,
+            responseText: detail.text,
             interactive: {
               type: 'button',
-              body: detailText,
-              buttons: [{ id: BACK_OPTION_VALUE, title: 'Volver a la lista' }],
+              body: detail.text,
+              buttons: [
+                ...(detail.fullComment ? [{ id: FULL_COMMENT_OPTION_VALUE, title: 'Comentario completo' }] : []),
+                { id: BACK_OPTION_VALUE, title: 'Volver a la lista' },
+              ],
             },
             waitForInput: true,
             flowState,

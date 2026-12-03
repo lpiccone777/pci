@@ -2179,10 +2179,11 @@ function NodeProperties({
       {type === 'ticket_query' && (
         <p className="text-xs text-gray-400">
           Sin configuración: consulta en vivo contra InvGate (no un caché local) y lista los
-          tickets abiertos del usuario que está escribiendo (los más recientes primero, hasta 10
-          por el límite de WhatsApp). Al elegir uno muestra su detalle con la opción de volver a
-          la lista. Al terminar, sigue por la arista de este nodo — dibujá a dónde va después (ej.
-          volver al menú). Requiere que InvGate esté configurado en /settings y que el usuario
+          tickets abiertos del usuario que está escribiendo (los más recientes primero, hasta 9
+          más una opción &quot;Volver&quot;, por el límite de WhatsApp). Al elegir uno muestra su detalle
+          con la opción de volver a la lista y, si el último comentario es largo, de verlo
+          completo. &quot;Volver&quot; regresa al menú anterior si se llegó desde uno. Al terminar, sigue
+          por la arista de este nodo — dibujá a dónde va después (ej. volver al menú). Requiere que InvGate esté configurado en /settings y que el usuario
           tenga vinculado su id de InvGate (automático por teléfono, o cargado a mano).
         </p>
       )}
