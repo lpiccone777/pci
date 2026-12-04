@@ -171,7 +171,7 @@ interface NodeExecutionResult {
   /** Solo por voz: lo que hay que comunicar, dicho por el LLM de voz (contrato §5.4, `guided`). */
   guided?: { instruction: string; facts?: Record<string, string> };
   /** Solo por voz: nodo *Transferir a interno* — el voicebot transfiere y la llamada termina para el bot. */
-  transfer?: { extension: string; announce?: string; failText: string };
+  transfer?: { extension: string; via: TransferVia; announce?: string; failText: string };
   /**
    * Nodo `voice_identify` reconoció a la persona: desde acá el tramo (y la conversación) sigue
    * con ese usuario y su rol en la empresa, como un `start` con un conocido.
@@ -195,7 +195,14 @@ export type VoiceAction =
   | { type: 'say'; mode: 'guided'; instruction: string; facts: Record<string, string> }
   | { type: 'say'; mode: 'delegate'; systemPrompt: string; context?: string }
   | { type: 'hangup' }
-  | { type: 'transfer'; extension: string; announce?: string; failText?: string };
+  | { type: 'transfer'; extension: string; via: TransferVia; announce?: string; failText?: string };
+
+/**
+ * Cómo transfiere el voicebot [C71]: `refer` = transferencia ciega (Refer-To), la marca la central
+ * por la que entró la llamada, para internos de esa central; `bridge` = el voicebot llama al número
+ * por la línea saliente y deja las dos puntas conectadas, para números externos a la central.
+ */
+export type TransferVia = 'refer' | 'bridge';
 
 /** Lo que junta `executeFlow` en un tramo de voz, en el orden en que se ejecutó. */
 export interface VoiceFlowOutput {
@@ -996,6 +1003,7 @@ export class ConversationsService implements OnModuleInit {
           run.voice.actions.push({
             type: 'transfer',
             extension: result.transfer.extension,
+            via: result.transfer.via,
             ...(announce ? { announce } : {}),
             failText: result.transfer.failText,
           });
@@ -3900,7 +3908,11 @@ export class ConversationsService implements OnModuleInit {
   ): Promise<NodeExecutionResult> {
     const failText = data.failText?.trim() || VOICE_TEXTS.transferFail;
     let extension = normalizeExtension(data.extension);
+    // Número externo a la central (`data.external`, C71): sale por puente, por la línea saliente.
+    // El interno de una persona es siempre de la central: transferencia ciega.
+    let via: TransferVia = extension && data.external === true ? 'bridge' : 'refer';
     if (!extension && !(typeof data.extension === 'string' && data.extension.trim()) && data.targetUserId) {
+      via = 'refer';
       const person = await this.prisma.user.findFirst({
         where: { id: data.targetUserId, deletedAt: null, tenants: { some: { tenantId } } },
         select: { internalPhone: true },
@@ -3913,7 +3925,7 @@ export class ConversationsService implements OnModuleInit {
     }
     return {
       responseText: data.text?.trim() || VOICE_TEXTS.transferring,
-      transfer: { extension, announce: data.announce?.trim() || undefined, failText },
+      transfer: { extension, via, announce: data.announce?.trim() || undefined, failText },
       endConversation: true,
     };
   }

@@ -893,7 +893,12 @@ interno, y el nodo avisa al que llama y le cuenta al agente quién llama y qué 
 - [x] voicebot `2ff2395`: dice `failText` y corta si la transferencia falla.
 - [-] Transferencia atendida con `announce`: **fuera de alcance** (DA18 diferida por el usuario,
   contrato 1.31). Se acepta `announce`, no se dice y se transfiere ciego; el editor lo avisa.
-- [ ] Prueba en vivo contra el interno 950.
+- [x] C71 (contrato 1.32): `transfer.via` = `refer` (interno de la central) o `bridge` (número
+  externo, por la línea saliente). Opción "Tipo de destino" en el editor; el interno de una persona
+  es siempre `refer`. BE-VOZ-28 ampliado (sin correr: red inestable con 192.168.1.123).
+- [ ] voicebot: transferencia por puente.
+- [ ] Prueba en vivo: el 950 es la línea de Anura, no un interno. Se prueba con un celular como
+  número externo; hay que pedir un interno real para probar `refer`.
 
 ## Necesito de otros
 

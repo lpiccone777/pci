@@ -232,6 +232,14 @@ export class FlowNodeDataDto {
   announce?: string;
 
   /**
+   * Nodo `transfer_extension`: el interno fijo es un número externo a la central (un celular, otra
+   * empresa). Sale por puente, por la línea saliente del voicebot [C71]; si no, transferencia ciega.
+   */
+  @IsBoolean()
+  @IsOptional()
+  external?: boolean;
+
+  /**
    * Nodo `transfer_extension`: qué se dice si no se puede transferir — sin interno válido (el
    * flujo sigue) o porque la central rechazó la transferencia (el voicebot lo dice y corta) [C70].
    */

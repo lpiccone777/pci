@@ -1206,7 +1206,7 @@ describe('Canal de voz: voice.events y voice.turn (BE-VOZ-*)', () => {
       expect(fixed.actions).toEqual([
         { type: 'say', mode: 'literal', text: 'Te paso con la mesa.' },
         // Variables sin valor (la llamada no se identificó) quedan tal cual, como en cualquier texto.
-        { type: 'transfer', extension: '950', announce: 'Llamada de {{userName}} sobre {{tema}}.', failText: 'No hay nadie en la mesa.' },
+        { type: 'transfer', extension: '950', via: 'refer', announce: 'Llamada de {{userName}} sobre {{tema}}.', failText: 'No hay nadie en la mesa.' },
       ]);
       expect(fixed).toMatchObject({ committed: true, awaitInput: false });
 
@@ -1214,8 +1214,15 @@ describe('Canal de voz: voice.events y voice.turn (BE-VOZ-*)', () => {
       const person = await start(uid(), await mk('persona', { targetUserId: agent.id }));
       expect(person.actions).toEqual([
         { type: 'say', mode: 'literal', text: 'Te estoy transfiriendo con un agente, aguardá un momento.' },
-        { type: 'transfer', extension: agent.internalPhone, failText: 'No pude transferirte en este momento.' },
+        { type: 'transfer', extension: agent.internalPhone, via: 'refer', failText: 'No pude transferirte en este momento.' },
       ]);
+
+      // Número externo a la central: sale por puente, por la línea saliente [C71]. Con una persona
+      // (su interno es de la central) es siempre transferencia directa, aunque diga `external`.
+      const external = await start(uid(), await mk('externo', { extension: '+54 9 11 1234-5678', external: true }));
+      expect(external.actions[1]).toEqual({ type: 'transfer', extension: '+5491112345678', via: 'bridge', failText: 'No pude transferirte en este momento.' });
+      const personExternal = await start(uid(), await mk('persona externa', { targetUserId: agent.id, external: true }));
+      expect(personExternal.actions[1]).toMatchObject({ via: 'refer', extension: agent.internalPhone });
 
       // Sin interno, con un interno inválido (una variable: el interno lo fija el flujo) o con una
       // persona de otra empresa: avisa, sigue por la arista y el turno no es committed.

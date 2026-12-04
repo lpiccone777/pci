@@ -1809,20 +1809,40 @@ function NodeProperties({
       {type === 'transfer_extension' && (
         <>
           <div>
+            <label className="block text-sm font-medium mb-1" htmlFor="transfer-kind">
+              Tipo de destino
+            </label>
+            <select
+              id="transfer-kind"
+              value={data.external ? 'external' : 'internal'}
+              onChange={(e) => onUpdate('external', e.target.value === 'external' ? true : undefined)}
+              className="w-full border rounded p-2 text-sm"
+            >
+              <option value="internal">Interno de la central (transferencia directa)</option>
+              <option value="external">Número externo (sale por la línea del voicebot)</option>
+            </select>
+            <p className="text-xs text-gray-400 mt-1">
+              {data.external
+                ? 'El voicebot llama al número por su línea saliente y conecta las dos puntas. Ocupa la línea mientras dura la llamada.'
+                : 'La central por la que entró la llamada la pasa al interno.'}
+            </p>
+          </div>
+          <div>
             <label className="block text-sm font-medium mb-1" htmlFor="transfer-extension">
-              Interno
+              {data.external ? 'Número' : 'Interno'}
             </label>
             <input
               id="transfer-extension"
               value={data.extension || ''}
               onChange={(e) => onUpdate('extension', e.target.value)}
-              placeholder="305"
+              placeholder={data.external ? '+54 9 11 1234-5678' : '305'}
               className="w-full border rounded p-2 text-sm font-mono"
             />
             <p className="text-xs text-gray-400 mt-1">
               Fijo: no admite variables. Números (con *, # o un + inicial) o una dirección sip:/tel:.
             </p>
           </div>
+          {!data.external && (
           <div>
             <label className="block text-sm font-medium mb-1" htmlFor="transfer-user">
               …o el interno de una persona
@@ -1846,6 +1866,7 @@ function NodeProperties({
               Solo personas con interno cargado en Usuarios. Si hay un interno fijo, gana ese.
             </p>
           </div>
+          )}
           <div>
             <label className="block text-sm font-medium mb-1" htmlFor="transfer-text">
               Le dice al que llama antes de transferir
