@@ -254,7 +254,8 @@ describe('1.5 Usuarios (BE-USR-*)', () => {
       name: 'Gestor',
       permissions: ['users:create'],
     });
-    const internalPhone = `int-${uid()}`;
+    // Solo dígitos: el interno se normaliza y valida al guardar (`ExtensionNumber`).
+    const internalPhone = `8${Date.now() % 1000000000}${Math.floor(Math.random() * 1000)}`;
     await createUser(t.prisma, {
       email: uniqueEmail('usr06-int-existente'),
       internalPhone,
@@ -272,11 +273,22 @@ describe('1.5 Usuarios (BE-USR-*)', () => {
       lastName: 'Interno',
       password: 'password123',
       roleId: role.id,
-      internalPhone,
+      // Con separadores: se normaliza antes de comparar, así que choca igual.
+      internalPhone: `${internalPhone.slice(0, 3)}-${internalPhone.slice(3)}`,
     });
 
     expect(res.status).toBe(409);
     expect(res.body.field).toBe('internalPhone');
+
+    const invalid = await withAuth(http(t).post('/users'), token, tenant.id).send({
+      email: uniqueEmail('usr06-int-invalido'),
+      firstName: 'Mal',
+      lastName: 'Interno',
+      password: 'password123',
+      roleId: role.id,
+      internalPhone: 'int. 305',
+    });
+    expect(invalid.status).toBe(400);
   });
 
   it('BE-USR-06: alta con invgateUserId ya en uso por un usuario activo devuelve 409', async () => {

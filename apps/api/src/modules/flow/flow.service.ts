@@ -15,6 +15,7 @@ import { isValidScheduleEntryType } from '../schedule-calendar/schedule-entry-ty
 import { resolveReadableTenantIds } from '../../common/rbac/readable-tenant-ids';
 import { isSystemSuperAdmin } from '../../common/system-superadmin';
 import { FLOW_RESOURCE, FlowChannel, TEXT_UNSUPPORTED_NODES, VOICE_UNSUPPORTED_NODES } from './flow-channel';
+import { EXTENSION_FORMAT_MESSAGE, normalizeExtension } from '../../common/extension-number';
 import { IntegrationsConfigService } from '../integrations/integrations-config.service';
 
 /** Mismo nodo `start` por defecto que el editor arma para un flujo nuevo (ver `isNew` en apps/web/.../flows/edit/page.tsx). */
@@ -368,6 +369,19 @@ export class FlowService {
       throw new BadRequestException(
         `Estos nodos no existen en un flujo de ${channel === 'voice' ? 'voz' : 'texto'}: ${unsupported.join(', ')}`,
       );
+    }
+    // *Transferir a interno*: el interno lo fija el flujo [revisión 2026-12-04]. Nada de
+    // `{{variables}}` (el que llama podría elegir a qué número lo pasan) ni formatos que la
+    // central no marca. Vacío vale: entonces se usa el interno de la persona elegida.
+    for (const n of nodes as any[]) {
+      if (n?.type !== 'transfer_extension') continue;
+      const raw = n.data?.extension;
+      if (typeof raw !== 'string' || !raw.trim()) continue;
+      const extension = normalizeExtension(raw);
+      if (!extension) {
+        throw new BadRequestException(`Transferir a interno: "${raw}" no es un interno válido. ${EXTENSION_FORMAT_MESSAGE}.`);
+      }
+      n.data.extension = extension;
     }
     const subflowIds = [
       ...new Set(

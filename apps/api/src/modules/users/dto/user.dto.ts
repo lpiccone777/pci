@@ -12,6 +12,7 @@ import {
   ValidateNested,
 } from 'class-validator';
 import { Type } from 'class-transformer';
+import { ExtensionNumber } from '../../../common/extension-number';
 
 /**
  * Verificación en vivo de un campo global (email, teléfono, interno o identificador de Invgate)
@@ -68,7 +69,8 @@ export class CreateUserDto {
   /** Opcional: interno telefónico de la persona. Hoy solo se carga; lo usará un voicebot. */
   @IsOptional()
   @IsString()
-  @MaxLength(30)
+  @MaxLength(124)
+  @ExtensionNumber()
   internalPhone?: string;
 
   /** Opcional: identificador de la persona en Invgate. Hoy se carga a mano. */
@@ -128,7 +130,8 @@ export class CreateUserMultiTenantDto {
 
   @IsOptional()
   @IsString()
-  @MaxLength(30)
+  @MaxLength(124)
+  @ExtensionNumber()
   internalPhone?: string;
 
   @IsOptional()
@@ -173,7 +176,8 @@ export class UpdateUserFullDto {
 
   @IsOptional()
   @IsString()
-  @MaxLength(30)
+  @MaxLength(124)
+  @ExtensionNumber()
   internalPhone?: string;
 
   @IsOptional()
@@ -216,7 +220,8 @@ export class UpdateUserDto {
    */
   @IsOptional()
   @IsString()
-  @MaxLength(30)
+  @MaxLength(124)
+  @ExtensionNumber()
   internalPhone?: string;
 
   /**
@@ -276,7 +281,8 @@ export class BulkImportUserRowDto {
 
   @IsOptional()
   @IsString()
-  @MaxLength(30)
+  @MaxLength(124)
+  @ExtensionNumber()
   internalPhone?: string;
 
   @IsOptional()

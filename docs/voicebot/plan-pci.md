@@ -871,6 +871,28 @@ Hecho en pci:
 - [ ] Prueba en vivo cuando el voicebot entregue su parte (la coordina el coordinador).
 - [ ] Playwright de los campos condicionales en `/settings`.
 
+## C70 — Transferir a interno: aviso al agente y texto si falla 🔄 (contrato 1.30, 2026-12-04)
+
+Revisión del nodo pedida por el usuario. Decisiones: el interno lo fija el flujo (nunca el que
+llama), se normaliza, se admiten `sip:`/`tel:`, la lista de personas muestra solo las que tienen
+interno, y el nodo avisa al que llama y le cuenta al agente quién llama y qué consultó.
+
+- [x] `normalizeExtension` (`common/extension-number.ts`): sin espacios, puntos, guiones, barras
+  ni paréntesis; dígitos, `*`, `#` y `+` inicial, o `sip:`/`tel:` tal cual. Lo usan
+  `User.internalPhone` (decorador `ExtensionNumber` en los DTOs, también en la importación y en
+  `check-availability`) y el nodo.
+- [x] El interno del nodo no admite `{{variables}}`: `FlowService` lo valida y lo guarda normalizado.
+- [x] `transfer` suma `announce` (con variables) y `failText`; aviso por defecto al que llama
+  (`VOICE_TEXTS.transferring`). Sin interno válido el turno ya no es `committed`.
+- [x] Editor: campo "Le dice al agente cuando atiende"; el selector de personas solo lista a quien
+  tiene interno.
+- [x] Tests: `extension-number.spec.ts`, BE-VOZ-28 (ampliado), BE-VFLW-08, BE-USR-06 (interno
+  normalizado e inválido).
+- [x] Flujo de desarrollo "Blanqueos, VPN, periféricos, impresoras": transferencia al 950 con aviso
+  al agente (`{{userName}}`, `{{consulta}}`).
+- [ ] voicebot: transferencia atendida con `announce` y `failText` (pedido enviado).
+- [ ] Prueba en vivo contra el interno 950.
+
 ## Necesito de otros
 
 - **voicebot-73 (H5):** respondió el 2026-10-25 (su plan, "Plan de H5", 586c0e4). Lo que cambia

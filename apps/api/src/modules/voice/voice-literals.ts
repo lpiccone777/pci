@@ -10,6 +10,8 @@ export const VOICE_TEXTS = {
   unknownGreeting: '¡Hola! Bienvenido. ¿En qué puedo ayudarte?',
   inputDefault: 'Por favor, ingresá el dato solicitado.',
   needsIdentity: 'Para hacer ese trámite primero tengo que identificarte, y por teléfono todavía no puedo hacerlo.',
+  /** *Transferir a interno* sin texto propio: el aviso al que llama antes de transferirlo. */
+  transferring: 'Te estoy transfiriendo con un agente, aguardá un momento.',
   transferFail: 'No pude transferirte en este momento.',
   identifyAskName: 'Gracias. Ahora decime tu nombre y apellido.',
   identifyAskNameOnly: 'Para identificarte, decime tu nombre y apellido.',
@@ -110,7 +112,7 @@ export function collectVoiceLiterals(flows: FlowGraph[]): string[] {
           add(VOICE_TEXTS.needsIdentity);
           break;
         case 'transfer_extension':
-          add(data.text?.trim());
+          add(data.text?.trim() || VOICE_TEXTS.transferring);
           add(data.failText?.trim() || VOICE_TEXTS.transferFail);
           break;
       }

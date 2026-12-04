@@ -10,6 +10,7 @@ import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../../prisma/prisma.service';
 import { resolveReadableTenantIds } from '../../common/rbac/readable-tenant-ids';
 import { systemTenantSlug } from '../../common/system-tenant';
+import { normalizeExtension } from '../../common/extension-number';
 import { isProtectedRole } from '../rbac/protected-role';
 import {
   BulkImportUserRowDto,
@@ -1249,7 +1250,9 @@ export class UsersService {
       throw new ForbiddenException('No tenés permiso para verificar datos de usuarios');
     }
 
-    const trimmed = (value ?? '').trim();
+    // El interno se compara ya normalizado, igual que se guarda (`ExtensionNumber` en los DTOs).
+    const trimmed =
+      field === 'internalPhone' ? (normalizeExtension(value) ?? (value ?? '').trim()) : (value ?? '').trim();
     if (!trimmed) return { available: true, field, conflict: null };
 
     const owner = await this.prisma.user.findFirst({

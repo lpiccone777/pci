@@ -14,6 +14,7 @@ import { ContextSourcesService, McpLlmToolset } from '../context-sources/context
 import { InboundTenantRoutingService, InboundRoutingResult } from './inbound-tenant-routing.service';
 import { INVGATE_TIMEOUT_MS, InvgateService, IncidentAttachment } from '../invgate/invgate.service';
 import { stripArgentinaMobileNine } from '../../common/phone.util';
+import { normalizeExtension } from '../../common/extension-number';
 import { TwilioMediaService, StoredAttachment } from '../../common/twilio-media.service';
 import { UnknownSenderLogService } from './unknown-sender-log.service';
 import { createHash } from 'crypto';
@@ -170,7 +171,7 @@ interface NodeExecutionResult {
   /** Solo por voz: lo que hay que comunicar, dicho por el LLM de voz (contrato §5.4, `guided`). */
   guided?: { instruction: string; facts?: Record<string, string> };
   /** Solo por voz: nodo *Transferir a interno* — el voicebot transfiere y la llamada termina para el bot. */
-  transferExtension?: string;
+  transfer?: { extension: string; announce?: string; failText: string };
   /**
    * Nodo `voice_identify` reconoció a la persona: desde acá el tramo (y la conversación) sigue
    * con ese usuario y su rol en la empresa, como un `start` con un conocido.
@@ -194,7 +195,7 @@ export type VoiceAction =
   | { type: 'say'; mode: 'guided'; instruction: string; facts: Record<string, string> }
   | { type: 'say'; mode: 'delegate'; systemPrompt: string; context?: string }
   | { type: 'hangup' }
-  | { type: 'transfer'; extension: string };
+  | { type: 'transfer'; extension: string; announce?: string; failText?: string };
 
 /** Lo que junta `executeFlow` en un tramo de voz, en el orden en que se ejecutó. */
 export interface VoiceFlowOutput {
@@ -222,8 +223,12 @@ export interface VoiceProgress {
 export type VoiceProgressFn = (progress: VoiceProgress) => void;
 
 
-/** Nodos con efectos fuera de la conversación: el turno que los ejecuta es `committed`. */
-const COMMITTED_NODES = new Set(['ticket_create', 'sms', 'transfer_agent', 'webhook', 'end', 'transfer_extension']);
+/**
+ * Nodos con efectos fuera de la conversación: el turno que los ejecuta es `committed`.
+ * `transfer_extension` no está: es `committed` solo si de verdad pidió la transferencia (un nodo
+ * sin interno válido no tuvo efecto y el flujo sigue).
+ */
+const COMMITTED_NODES = new Set(['ticket_create', 'sms', 'transfer_agent', 'webhook', 'end']);
 
 /** Nodos que hablan y pueden elegir modo `literal` (default) o `guided` (`data.speechMode`, plan H4b). */
 const SPEECH_MODE_NODES = new Set(['start', 'message', 'menu', 'input', 'end', 'ticket_create', 'voice_identify']);
@@ -953,7 +958,7 @@ export class ConversationsService implements OnModuleInit {
           run.dtmf,
           run.progress,
         );
-        if (run.voice && COMMITTED_NODES.has(node.type)) run.voice.committed = true;
+        if (run.voice && (COMMITTED_NODES.has(node.type) || result.transfer)) run.voice.committed = true;
       }
 
       // Actualizar flowState ANTES de interpolar: si este mismo nodo acaba de
@@ -985,7 +990,16 @@ export class ConversationsService implements OnModuleInit {
           run.voice.actions.push({ type: 'say', mode: 'guided', instruction: result.guided.instruction, facts: result.guided.facts ?? {} });
         }
         if (result.delegate) run.voice.actions.push({ type: 'say', mode: 'delegate', ...result.delegate });
-        if (result.transferExtension) run.voice.actions.push({ type: 'transfer', extension: result.transferExtension });
+        if (result.transfer) {
+          // `announce` admite `{{variables}}` (quién llama, su consulta); el interno no: es fijo.
+          const announce = result.transfer.announce ? this.interpolate(result.transfer.announce, flowState).trim() : '';
+          run.voice.actions.push({
+            type: 'transfer',
+            extension: result.transfer.extension,
+            ...(announce ? { announce } : {}),
+            failText: result.transfer.failText,
+          });
+        }
       }
       if (result.interactive) {
         interactive = this.interpolateInteractive(result.interactive, flowState);
@@ -1003,7 +1017,7 @@ export class ConversationsService implements OnModuleInit {
         if (run.voice) {
           run.voice.ended = true;
           // Una transferencia ya termina la llamada para el bot: no se le suma un `hangup`.
-          if (!result.transferExtension) run.voice.actions.push({ type: 'hangup' });
+          if (!result.transfer) run.voice.actions.push({ type: 'hangup' });
         }
         await this.closeConversation(conversation.id);
         return this.toFlowResult(responses, interactive);
@@ -2303,7 +2317,7 @@ export class ConversationsService implements OnModuleInit {
         return this.executeVoiceIdentifyNode(node, data, body, conversation, tenantId, flowState, progress);
 
       case 'transfer_extension':
-        return this.executeTransferExtensionNode(node, data, tenantId, flowState);
+        return this.executeTransferExtensionNode(node, data, tenantId);
 
       case 'message': {
         // Avanzar automáticamente al siguiente nodo
@@ -3872,30 +3886,36 @@ export class ConversationsService implements OnModuleInit {
   }
 
   /**
-   * Nodo *Transferir a interno* (`transfer_extension`, solo voz, plan H4b): un número fijo
-   * (`data.extension`) o el interno de una persona (`data.targetUserId` → `User.internalPhone`,
-   * resuelto por pci [C5]). El voicebot lo hace como `Refer-To tel:<extension>` [C48] y la llamada
-   * termina para el bot. Sin número válido, avisa y el flujo sigue por su arista.
+   * Nodo *Transferir a interno* (`transfer_extension`, solo voz, plan H4b): un interno fijo del
+   * flujo (`data.extension`) o el de una persona de la empresa (`data.targetUserId` →
+   * `User.internalPhone`, resuelto por pci [C5]). El interno **no admite `{{variables}}`**: lo fija
+   * quien arma el flujo, nunca el que llama. El voicebot transfiere (`Refer-To`) y la llamada
+   * termina para el bot; si el nodo tiene `announce`, antes se lo dice al agente cuando atiende
+   * [C70]. Sin interno válido, dice `failText` y el flujo sigue por su arista.
    */
   private async executeTransferExtensionNode(
     node: any,
     data: any,
     tenantId: string,
-    flowState: Record<string, any>,
   ): Promise<NodeExecutionResult> {
-    let extension = typeof data.extension === 'string' ? this.interpolate(data.extension, flowState).trim() : '';
-    if (!extension && data.targetUserId) {
+    const failText = data.failText?.trim() || VOICE_TEXTS.transferFail;
+    let extension = normalizeExtension(data.extension);
+    if (!extension && !(typeof data.extension === 'string' && data.extension.trim()) && data.targetUserId) {
       const person = await this.prisma.user.findFirst({
         where: { id: data.targetUserId, deletedAt: null, tenants: { some: { tenantId } } },
         select: { internalPhone: true },
       });
-      extension = person?.internalPhone?.trim() ?? '';
+      extension = normalizeExtension(person?.internalPhone);
     }
-    if (!/^[0-9A-Za-z+*#]{1,32}$/.test(extension)) {
+    if (!extension) {
       this.logger.warn(`[${tenantId}] transfer_extension '${node.id}': sin interno válido para transferir; el flujo sigue.`);
-      return { responseText: data.failText?.trim() || VOICE_TEXTS.transferFail };
+      return { responseText: failText };
     }
-    return { responseText: data.text?.trim() || undefined, transferExtension: extension, endConversation: true };
+    return {
+      responseText: data.text?.trim() || VOICE_TEXTS.transferring,
+      transfer: { extension, announce: data.announce?.trim() || undefined, failText },
+      endConversation: true,
+    };
   }
 
   /** System prompt de un `llm_query`: base + Skill, reemplazado o ampliado por el del nodo. */

@@ -146,6 +146,26 @@ describe('Flujos de voz: /voice-flows y permiso voice_flows (BE-VFLW-*)', () => 
       .expect(400);
   });
 
+  it('BE-VFLW-08: Transferir a interno: el interno es fijo (sin variables), se valida y se guarda normalizado', async () => {
+    const { tenant, token } = await scenario(['voice_flows:create']);
+    const transfer = (extension: string) => ({ id: 'tr', type: 'transfer_extension', data: { extension }, position: { x: 0, y: 0 } });
+
+    for (const extension of ['{{interno}}', 'int. 305', '9+50']) {
+      const bad = await withAuth(http(t).post('/voice-flows'), token, tenant.id)
+        .send({ name: 'interno malo', nodes: [startNode('start'), transfer(extension)], edges: [edge('start', 'tr')] })
+        .expect(400);
+      expect(bad.body.message).toContain('no es un interno válido');
+    }
+
+    const ok = await withAuth(http(t).post('/voice-flows'), token, tenant.id)
+      .send({ name: 'interno ok', nodes: [startNode('start'), transfer(' 9-50 ')], edges: [edge('start', 'tr')] })
+      .expect(201);
+    expect(ok.body.nodes.find((n: { id: string }) => n.id === 'tr').data.extension).toBe('950');
+    await withAuth(http(t).post('/voice-flows'), token, tenant.id)
+      .send({ name: 'interno sip', nodes: [startNode('start'), transfer('sip:950@pbx.local')], edges: [edge('start', 'tr')] })
+      .expect(201);
+  });
+
   it('BE-VFLW-05: asignar empresas a un flujo de voz no guarda roles; el de inicio es uno por empresa', async () => {
     const { tenant, role, token } = await scenario(['voice_flows:create', 'voice_flows:update']);
     const first = (await withAuth(http(t).post('/voice-flows'), token, tenant.id).send(body('voz 1')).expect(201)).body;

@@ -210,7 +210,10 @@ export class FlowNodeDataDto {
   @IsOptional()
   speechMode?: string;
 
-  /** Nodo `transfer_extension`: interno fijo al que transferir (admite `{{variable}}`). */
+  /**
+   * Nodo `transfer_extension`: interno fijo al que transferir. Sin `{{variables}}`: lo fija el
+   * flujo, nunca el que llama. `FlowService` valida el formato al guardar (`normalizeExtension`).
+   */
   @IsString()
   @IsOptional()
   extension?: string;
@@ -220,7 +223,18 @@ export class FlowNodeDataDto {
   @IsOptional()
   targetUserId?: string;
 
-  /** Nodo `transfer_extension`: qué se dice si no hay interno válido (el flujo sigue). */
+  /**
+   * Nodo `transfer_extension`: lo que se le dice al agente cuando atiende, antes de pasarle la
+   * llamada (quién llama, su consulta). Admite `{{variables}}` [C70].
+   */
+  @IsString()
+  @IsOptional()
+  announce?: string;
+
+  /**
+   * Nodo `transfer_extension`: qué se dice si no se puede transferir — sin interno válido (el
+   * flujo sigue) o porque la central rechazó la transferencia (el voicebot lo dice y corta) [C70].
+   */
   @IsString()
   @IsOptional()
   failText?: string;

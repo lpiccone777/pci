@@ -61,6 +61,8 @@ interface UserOption {
   email: string;
   firstName?: string | null;
   lastName?: string | null;
+  /** Interno de la persona (`User.internalPhone`): el nodo *Transferir a interno* solo ofrece a quien lo tiene. */
+  internalPhone?: string | null;
 }
 
 interface ContextSourceOption {
@@ -1817,6 +1819,9 @@ function NodeProperties({
               placeholder="305"
               className="w-full border rounded p-2 text-sm font-mono"
             />
+            <p className="text-xs text-gray-400 mt-1">
+              Fijo: no admite variables. Números (con *, # o un + inicial) o una dirección sip:/tel:.
+            </p>
           </div>
           <div>
             <label className="block text-sm font-medium mb-1" htmlFor="transfer-user">
@@ -1829,26 +1834,49 @@ function NodeProperties({
               className="w-full border rounded p-2 text-sm"
             >
               <option value="">(ninguna)</option>
-              {users.map((u) => (
-                <option key={u.id} value={u.id}>
-                  {userLabel(u)}
-                </option>
-              ))}
+              {users
+                .filter((u) => u.internalPhone || u.id === data.targetUserId)
+                .map((u) => (
+                  <option key={u.id} value={u.id}>
+                    {u.internalPhone ? `${userLabel(u)} — interno ${u.internalPhone}` : `${userLabel(u)} — sin interno`}
+                  </option>
+                ))}
             </select>
-            <p className="text-xs text-gray-400 mt-1">Si hay un interno fijo, gana ese. El de la persona es su interno en Usuarios.</p>
+            <p className="text-xs text-gray-400 mt-1">
+              Solo personas con interno cargado en Usuarios. Si hay un interno fijo, gana ese.
+            </p>
           </div>
           <div>
-            <label className="block text-sm font-medium mb-1">Antes de transferir dice</label>
+            <label className="block text-sm font-medium mb-1" htmlFor="transfer-text">
+              Le dice al que llama antes de transferir
+            </label>
             <textarea
+              id="transfer-text"
               value={data.text || ''}
               onChange={(e) => onUpdate('text', e.target.value)}
-              placeholder="Te paso con la mesa de ayuda."
+              placeholder="Te estoy transfiriendo con un agente, aguardá un momento."
               className="w-full border rounded p-2 text-sm"
               rows={2}
             />
           </div>
           <div>
-            <label className="block text-sm font-medium mb-1">Si no hay interno válido</label>
+            <label className="block text-sm font-medium mb-1" htmlFor="transfer-announce">
+              Le dice al agente cuando atiende
+            </label>
+            <textarea
+              id="transfer-announce"
+              value={data.announce || ''}
+              onChange={(e) => onUpdate('announce', e.target.value)}
+              placeholder="Te paso una llamada de {{userName}}. Su consulta: {{consulta}}"
+              className="w-full border rounded p-2 text-sm"
+              rows={3}
+            />
+            <p className="text-xs text-gray-400 mt-1">
+              Admite variables del flujo. El que llama no lo escucha. Vacío: se transfiere sin aviso al agente.
+            </p>
+          </div>
+          <div>
+            <label className="block text-sm font-medium mb-1">Si no se puede transferir</label>
             <textarea
               value={data.failText || ''}
               onChange={(e) => onUpdate('failText', e.target.value)}

@@ -1166,7 +1166,7 @@ describe('Canal de voz: voice.events y voice.turn (BE-VOZ-*)', () => {
       }
     });
 
-    it('BE-VOZ-28: Transferir a interno: fijo o de una persona → transfer, committed, sin hangup; sin interno válido avisa y sigue', async () => {
+    it('BE-VOZ-28: Transferir a interno: fijo o de una persona → transfer con announce y failText, committed, sin hangup; sin interno válido avisa, sigue y no es committed', async () => {
       const tenant = await createTenant(t.prisma, { slug: uniqueSlug('voz-transfer') });
       const role = await createRole(t.prisma, { tenantId: tenant.id, name: 'Agente' });
       const agent = await createUser(t.prisma, {
@@ -1174,6 +1174,7 @@ describe('Canal de voz: voice.events y voice.turn (BE-VOZ-*)', () => {
         internalPhone: `5${Date.now() % 100000}`,
         memberships: [{ tenantId: tenant.id, roleId: role.id }],
       });
+      const stranger = await createUser(t.prisma, { email: uniqueEmail('ajeno'), internalPhone: `6${Date.now() % 100000}` });
       const mk = async (name: string, data: Record<string, unknown>) => {
         const flow = await createFlow(t.prisma, {
           name,
@@ -1191,19 +1192,37 @@ describe('Canal de voz: voice.events y voice.turn (BE-VOZ-*)', () => {
         return ext;
       };
 
-      const fixed = await start(uid(), await mk('fijo', { extension: '305', text: 'Te paso con la mesa.' }));
+      // Interno fijo (se normaliza), aviso al que llama y mensaje al agente con variables.
+      const fixed = await start(
+        uid(),
+        await mk('fijo', {
+          extension: ' 9-50 ',
+          text: 'Te paso con la mesa.',
+          announce: 'Llamada de {{userName}} sobre {{tema}}.',
+          failText: 'No hay nadie en la mesa.',
+        }),
+      );
       expect(fixed.actions).toEqual([
         { type: 'say', mode: 'literal', text: 'Te paso con la mesa.' },
-        { type: 'transfer', extension: '305' },
+        // Variables sin valor (la llamada no se identificó) quedan tal cual, como en cualquier texto.
+        { type: 'transfer', extension: '950', announce: 'Llamada de {{userName}} sobre {{tema}}.', failText: 'No hay nadie en la mesa.' },
       ]);
       expect(fixed).toMatchObject({ committed: true, awaitInput: false });
 
+      // Interno de una persona, sin textos: aviso por defecto y `failText` por defecto.
       const person = await start(uid(), await mk('persona', { targetUserId: agent.id }));
-      expect(person.actions).toEqual([{ type: 'transfer', extension: agent.internalPhone }]);
+      expect(person.actions).toEqual([
+        { type: 'say', mode: 'literal', text: 'Te estoy transfiriendo con un agente, aguardá un momento.' },
+        { type: 'transfer', extension: agent.internalPhone, failText: 'No pude transferirte en este momento.' },
+      ]);
 
-      const broken = await start(uid(), await mk('roto', { extension: '' }));
-      expect(literals(broken)).toEqual(['No pude transferirte en este momento.', '¿Te ayudo en otra cosa?']);
-      expect(broken).toMatchObject({ awaitInput: true });
+      // Sin interno, con un interno inválido (una variable: el interno lo fija el flujo) o con una
+      // persona de otra empresa: avisa, sigue por la arista y el turno no es committed.
+      for (const data of [{ extension: '' }, { extension: '{{x}}' }, { targetUserId: stranger.id }]) {
+        const broken = await start(uid(), await mk('roto', data));
+        expect(literals(broken)).toEqual(['No pude transferirte en este momento.', '¿Te ayudo en otra cosa?']);
+        expect(broken).toMatchObject({ awaitInput: true, committed: false });
+      }
     });
   });
 
