@@ -890,7 +890,9 @@ interno, y el nodo avisa al que llama y le cuenta al agente quién llama y qué 
   normalizado e inválido).
 - [x] Flujo de desarrollo "Blanqueos, VPN, periféricos, impresoras": transferencia al 950 con aviso
   al agente (`{{userName}}`, `{{consulta}}`).
-- [ ] voicebot: transferencia atendida con `announce` y `failText` (pedido enviado).
+- [x] voicebot `2ff2395`: dice `failText` y corta si la transferencia falla.
+- [-] Transferencia atendida con `announce`: **fuera de alcance** (DA18 diferida por el usuario,
+  contrato 1.31). Se acepta `announce`, no se dice y se transfiere ciego; el editor lo avisa.
 - [ ] Prueba en vivo contra el interno 950.
 
 ## Necesito de otros

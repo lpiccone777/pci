@@ -1872,7 +1872,7 @@ function NodeProperties({
               rows={3}
             />
             <p className="text-xs text-gray-400 mt-1">
-              Admite variables del flujo. El que llama no lo escucha. Vacío: se transfiere sin aviso al agente.
+              Admite variables del flujo. Todavía no se dice: por ahora la transferencia es directa, sin aviso al agente (pendiente).
             </p>
           </div>
           <div>

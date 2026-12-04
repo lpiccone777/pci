@@ -218,7 +218,7 @@ export const TransferExtensionNode = memo(({ data }: any) => {
       </div>
       <div className="p-2 text-xs text-gray-600">
         {data?.extension ? `Interno ${data.extension}` : data?.targetUserId ? 'Interno de una persona' : 'Sin interno elegido'}
-        {data?.announce ? <div className="mt-1 text-[10px] text-gray-500">Avisa al agente al atender</div> : null}
+        {data?.announce ? <div className="mt-1 text-[10px] text-gray-500">Aviso al agente: pendiente</div> : null}
         <div className="mt-1 text-[10px] text-gray-400">La salida solo se usa si no hay interno válido</div>
       </div>
       <Handle type="target" position={Position.Top} style={{ background: color }} />

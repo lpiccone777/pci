@@ -902,7 +902,8 @@ describe('Canal de voz: voice.events y voice.turn (BE-VOZ-*)', () => {
         const r = await turn({ callId, turnId: uid(), kind: 'user', text: 'se rompió la impresora', call: callInfo(ext) });
         expect(r.actions[0]).toMatchObject({ type: 'say', mode: 'delegate', systemPrompt: 'Soporte.' });
         expect(r.actions[0].context).toHaveLength(16000);
-        expect(spy).toHaveBeenCalledWith(tenant.id, source.id, 'se rompió la impresora');
+        // Por voz se piden los fragmentos, no una respuesta generada (C69).
+        expect(spy).toHaveBeenCalledWith(tenant.id, source.id, 'se rompió la impresora', { retrieve: true });
 
         await setSetting(t.prisma, 'VOICEBOT_DELEGATE_CONTEXT_TIMEOUT_MS', '100');
         spy.mockImplementation(() => new Promise((resolve) => setTimeout(() => resolve({ ok: true, answer: 'tarde' } as never), 600)));
