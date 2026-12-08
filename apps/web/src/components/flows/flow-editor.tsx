@@ -2425,6 +2425,21 @@ function NodeProperties({
                   definido" y seguir.
                 </p>
               </div>
+              <div>
+                <label className="flex items-center gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={!!data.askFirst}
+                    onChange={(e) => onUpdate('askFirst', e.target.checked)}
+                  />
+                  Solo preguntar (no tomar el dato de lo ya dicho)
+                </label>
+                <p className="text-[11px] text-gray-400 mt-1">
+                  Para datos que son la respuesta a lo que dice este nodo, como la conformidad con la
+                  solución. Cada vez que se entra al nodo, las variables arrancan vacías y se evalúan
+                  recién con la respuesta de la persona.
+                </p>
+              </div>
               {(data.foundTargetNodeId || data.missingTargetNodeId) && (
                 <button
                   type="button"

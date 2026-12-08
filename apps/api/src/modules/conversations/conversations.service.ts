@@ -3276,6 +3276,16 @@ export class ConversationsService implements OnModuleInit {
       dialog.push({ question: flowState.__llmQueryLastQuestion, answer: body });
     }
 
+    // "Solo preguntar" (`data.askFirst`): el dato es la respuesta a lo que el nodo hace (ej. la
+    // conformidad con la solución que se le dio), no algo que la persona pueda haber dicho antes.
+    // Al entrar al nodo se borran sus variables (volver al nodo no arrastra la respuesta de la
+    // vuelta anterior) y la pasada de entrada no clasifica: primero se atiende y se pregunta.
+    // Sin esto el extractor sacaba "incorrecto" de la consulta misma (ensayo del 2026-12-08).
+    const askFirst = data.askFirst === true && !resuming;
+    if (askFirst) {
+      for (const v of variables) delete flowState[this.stripVariableBraces(v.variable)];
+    }
+
     const pending = variables.filter((v) => {
       const value = flowState[this.stripVariableBraces(v.variable)];
       return value === undefined || value === null || value === '';
@@ -3283,7 +3293,9 @@ export class ConversationsService implements OnModuleInit {
 
     if (pending.length) {
       const analysisText = this.buildExtractionInput(data, flowState, body, dialog);
-      const outcomes = await this.extractLlmQueryValues(analysisText, pending, referenceBlocks);
+      const outcomes: Record<string, string> = askFirst
+        ? {}
+        : await this.extractLlmQueryValues(analysisText, pending, referenceBlocks);
       const stillMissing: typeof pending = [];
 
       // ¿El modelo hizo la tarea en esta pasada? Con al menos una línea parseable sí: el

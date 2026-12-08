@@ -976,6 +976,47 @@ describe('Canal de voz: voice.events y voice.turn (BE-VOZ-*)', () => {
       }
     });
 
+    it('BE-VOZ-46: "solo preguntar" (askFirst): al entrar borra la variable y no clasifica lo ya dicho; evalúa recién la respuesta', async () => {
+      const tenant = await createTenant(t.prisma, { slug: uniqueSlug('voz-ask-first') });
+      await createFlow(t.prisma, {
+        name: 'voz ask first',
+        channel: 'voice',
+        nodes: [
+          startNode('start', { noGreeting: true }),
+          // El input guarda la consulta en `conformidad`: con askFirst ese valor previo no cuenta.
+          inputNode('q', { text: 'Contame.', variableName: 'conformidad' }),
+          llmQueryNode('datos', {
+            systemPrompt: 'Respondé la consulta.',
+            askFirst: true,
+            extractVariables: [{ variable: 'conformidad', label: 'Conformidad', allowedValues: ['correcto', 'incorrecto'] }],
+          }),
+          endNode('fin', 'Listo, {{conformidad}}.'),
+        ],
+        edges: [edge('start', 'q'), edge('q', 'datos'), edge('datos', 'fin')],
+        assign: [{ tenantId: tenant.id, isStart: true }],
+      });
+      const ext = extNumber();
+      await t.prisma.extension.create({ data: { number: ext, name: 'ask', tenantId: tenant.id } });
+
+      llm.setReply('conformidad: incorrecto');
+      try {
+        const callId = uid();
+        await start(callId, ext);
+        const before = llm.calls.length;
+        const r = await turn({ callId, turnId: uid(), kind: 'user', text: 'no puedo blanquear la clave de la VPN', call: callInfo(ext) });
+        // Atiende la consulta (delegate) sin pasar por el extractor.
+        expect(r.actions[0]).toMatchObject({ type: 'say', mode: 'delegate' });
+        expect(r.actions[0].systemPrompt).toContain('Respondé la consulta.');
+        expect(llm.calls.length).toBe(before);
+
+        llm.setReply('conformidad: correcto');
+        const done = await turn({ callId, turnId: uid(), kind: 'user', text: 'sí, ya pude', call: callInfo(ext) });
+        expect(literals(done)).toEqual(['Listo, correcto.']);
+      } finally {
+        llm.setReply('respuesta simulada del modelo');
+      }
+    });
+
     it('BE-VOZ-27: delegate con context de la fuente de verdad: recortado al tope; si la fuente tarda más que la espera, va sin context', async () => {
       const contexts = t.moduleRef.get(ContextSourcesService);
       const tenant = await createTenant(t.prisma, { slug: uniqueSlug('voz-ctx') });

@@ -165,6 +165,15 @@ export class FlowNodeDataDto {
   @IsOptional()
   extractFrom?: string;
 
+  /**
+   * Nodo `llm_query` en modo extracción: "solo preguntar". Al entrar al nodo borra sus variables
+   * y no las busca en lo ya dicho; las clasifica recién en la respuesta a lo que el nodo dijo
+   * (ej. la conformidad con la solución). Ver ConversationsService.executeLlmQueryExtraction.
+   */
+  @IsBoolean()
+  @IsOptional()
+  askFirst?: boolean;
+
   @IsOptional()
   contextMessages?: number;
 
