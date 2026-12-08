@@ -2388,15 +2388,10 @@ function NodeProperties({
                       className="w-full border rounded px-2 py-1 text-sm"
                       placeholder="Nombre humano (ej: sede donde está). Vacío: usa el nombre de variable"
                     />
-                    <input
-                      type="text"
-                      value={(v.allowedValues || []).join(', ')}
-                      onChange={(e) => {
+                    <CommaListInput
+                      values={v.allowedValues || []}
+                      onChange={(allowedValues) => {
                         const current = [...(data.extractVariables || [])];
-                        const allowedValues = e.target.value
-                          .split(',')
-                          .map((s) => s.trim())
-                          .filter(Boolean);
                         current[idx] = { ...current[idx], allowedValues };
                         onUpdate('extractVariables', current);
                       }}
@@ -2767,6 +2762,49 @@ function NodeProperties({
         </>
       )}
     </div>
+  );
+}
+
+function parseCommaList(text: string): string[] {
+  return text
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
+/**
+ * Lista separada por comas que se puede tipear. El texto vive en el campo tal cual se escribe y
+ * la lista se recalcula en cada tecla; antes el valor se rearmaba desde la lista, así que una coma
+ * al final (todavía sin el valor siguiente) se descartaba al instante y no se podía agregar otro.
+ */
+function CommaListInput({
+  values,
+  onChange,
+  className,
+  placeholder,
+}: {
+  values: string[];
+  onChange: (values: string[]) => void;
+  className?: string;
+  placeholder?: string;
+}) {
+  const [text, setText] = useState(values.join(', '));
+  // Si la lista cambia desde afuera (otro nodo seleccionado, deshacer), el texto la sigue; si es
+  // la misma lista que ya representa el texto, se respeta lo tipeado (coma o espacio al final).
+  // Se ajusta durante el render, no en un efecto (patrón de React para estado derivado de props).
+  if (parseCommaList(text).join(' ') !== values.join(' ')) setText(values.join(', '));
+  return (
+    <input
+      type="text"
+      value={text}
+      onChange={(e) => {
+        setText(e.target.value);
+        onChange(parseCommaList(e.target.value));
+      }}
+      onBlur={() => setText(parseCommaList(text).join(', '))}
+      className={className}
+      placeholder={placeholder}
+    />
   );
 }
 
