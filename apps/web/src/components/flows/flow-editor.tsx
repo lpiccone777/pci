@@ -2792,7 +2792,7 @@ function CommaListInput({
   // Si la lista cambia desde afuera (otro nodo seleccionado, deshacer), el texto la sigue; si es
   // la misma lista que ya representa el texto, se respeta lo tipeado (coma o espacio al final).
   // Se ajusta durante el render, no en un efecto (patrón de React para estado derivado de props).
-  if (parseCommaList(text).join(' ') !== values.join(' ')) setText(values.join(', '));
+  if (JSON.stringify(parseCommaList(text)) !== JSON.stringify(values)) setText(values.join(', '));
   return (
     <input
       type="text"
