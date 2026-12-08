@@ -859,23 +859,75 @@ describe('Canal de voz: voice.events y voice.turn (BE-VOZ-*)', () => {
       expect(lits).toContain('Esa tecla no corresponde a ninguna opción.\n\nElegí:\n1. Uno\n2. Dos');
     });
 
-    it('BE-VOZ-26: llm_query en extracción por voz: la pregunta va guided (sin generarla con el LLM de pci); solo extrae', async () => {
+    it('BE-VOZ-26: llm_query en extracción por voz: habla el LLM de voz (delegate) con el prompt del nodo y lo que falta; pci solo extrae', async () => {
       llm.setReply('sede: NONE');
       try {
         const { ext } = await voiceSetup(
           'voz-extract',
           [
             startNode('start', { noGreeting: true }),
-            llmQueryNode('datos', { extractVariables: [{ variable: 'sede', label: 'Sede', allowedValues: ['Centro', 'Norte'] }] }),
+            llmQueryNode('datos', {
+              systemPrompt: 'Sos soporte nivel 1.',
+              extractVariables: [{ variable: 'sede', label: 'Sede', allowedValues: ['Centro', 'Norte'] }],
+            }),
           ],
           [edge('start', 'datos')],
         );
         const r = await start(uid(), ext);
         expect(r.actions).toHaveLength(1);
-        expect(r.actions[0]).toMatchObject({ type: 'say', mode: 'guided' });
-        expect(r.actions[0].instruction).toContain('Sede (Centro, Norte)');
+        expect(r.actions[0]).toMatchObject({ type: 'say', mode: 'delegate' });
+        expect(r.actions[0].systemPrompt).toContain('Sos soporte nivel 1.');
+        expect(r.actions[0].systemPrompt).toContain('Sede (Centro, Norte)');
         expect(llm.calls).toHaveLength(1); // solo el extractor
       } finally {
+        llm.setReply('respuesta simulada del modelo');
+      }
+    });
+
+    it('BE-VOZ-44: extracción por voz con fuente de verdad: los fragmentos (retrieve) van como context y como referencia del extractor; con el dato, sigue', async () => {
+      const contexts = t.moduleRef.get(ContextSourcesService);
+      const tenant = await createTenant(t.prisma, { slug: uniqueSlug('voz-extract-ctx') });
+      const source = await createContextSource(t.prisma, { tenantId: tenant.id, name: 'kb', type: 'broker' });
+      await createFlow(t.prisma, {
+        name: 'voz extract ctx',
+        channel: 'voice',
+        contextSourceId: source.id,
+        nodes: [
+          startNode('start', { noGreeting: true }),
+          inputNode('q', { text: 'Contame.', variableName: 'consulta' }),
+          llmQueryNode('datos', {
+            systemPrompt: 'Respondé con la fuente.',
+            extractFrom: 'consulta: {{consulta}}',
+            extractVariables: [{ variable: 'conformidad', label: 'Conformidad', allowedValues: ['correcto', 'incorrecto'] }],
+          }),
+          endNode('fin', 'Listo.'),
+        ],
+        edges: [edge('start', 'q'), edge('q', 'datos'), edge('datos', 'fin')],
+        assign: [{ tenantId: tenant.id, isStart: true }],
+      });
+      const ext = extNumber();
+      await t.prisma.extension.create({ data: { number: ext, name: 'ctx', tenantId: tenant.id } });
+
+      const spy = jest.spyOn(contexts, 'queryKnowledge').mockResolvedValue({ ok: true, answer: 'Entrá al portal de autogestión.' } as never);
+      llm.setReply('conformidad: NONE');
+      try {
+        const callId = uid();
+        await start(callId, ext);
+        const r = await turn({ callId, turnId: uid(), kind: 'user', text: 'quiero cambiar la clave de la VPN', call: callInfo(ext) });
+        expect(r.actions[0]).toMatchObject({ type: 'say', mode: 'delegate', context: 'Entrá al portal de autogestión.' });
+        expect(r.actions[0].systemPrompt).toContain('Respondé con la fuente.');
+        expect(r.actions[0].systemPrompt).toContain('Conformidad (correcto, incorrecto)');
+        // Una sola consulta a la fuente y en fragmentos (C69), no la respuesta generada.
+        expect(spy).toHaveBeenCalledTimes(1);
+        expect(spy).toHaveBeenCalledWith(tenant.id, source.id, 'quiero cambiar la clave de la VPN', { retrieve: true });
+        // El extractor recibe los fragmentos como referencia.
+        expect(JSON.stringify(llm.calls[llm.calls.length - 1])).toContain('Entrá al portal de autogestión.');
+
+        llm.setReply('conformidad: correcto');
+        const done = await turn({ callId, turnId: uid(), kind: 'user', text: 'sí, ya pude, gracias', call: callInfo(ext) });
+        expect(literals(done)).toEqual(['Listo.']);
+      } finally {
+        spy.mockRestore();
         llm.setReply('respuesta simulada del modelo');
       }
     });

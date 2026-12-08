@@ -2962,6 +2962,21 @@ export class ConversationsService implements OnModuleInit {
         // con `asc` una sesión de más de `contextMessages` mensajes deja al modelo
         // mirando el arranque de la charla en vez de lo último dicho. Se revierte
         // después para mandarlos en orden cronológico, como los espera la API del LLM.
+        // Extracción por voz: lo que se le dice a la persona lo redacta el LLM de voz, y necesita lo
+        // mismo que el LLM de pci por texto: el prompt del nodo y la fuente de verdad. La fuente se
+        // pide como en el `delegate` (fragmentos, `retrieve`, con su espera y sus avisos [C69]) y esos
+        // fragmentos son también la referencia del extractor.
+        const voiceTalk =
+          channel === 'voice'
+            ? await this.voiceDelegate(
+                await this.llmQuerySystemPrompt(data, flowState, skillPromptText, tenantId),
+                tenantId,
+                contextSourceId,
+                body,
+                conversation,
+                progress,
+              )
+            : null;
         const sessionStart = conversation.sessionStartedAt ?? conversation.createdAt;
         const recentMessages = (
           await this.prisma.message.findMany({
@@ -2984,7 +2999,14 @@ export class ConversationsService implements OnModuleInit {
         // consulta siempre que esté presente, antes de generar la respuesta —
         // este nodo antes la ignoraba por completo aunque `executeNode` ya la
         // recibía como parámetro.
-        if (contextSourceId && !toolset) {
+        if (voiceTalk?.context) {
+          llmMessages.push({
+            role: 'system',
+            content:
+              `Contexto de la fuente de verdad vinculada a este flujo (información autoritativa, ` +
+              `priorizala si contradice lo que ya sabés):\n${voiceTalk.context}`,
+          });
+        } else if (contextSourceId && !toolset && !voiceTalk) {
           const knowledge = await this.contextSourcesService.queryKnowledge(tenantId, contextSourceId, body);
           if (knowledge.ok && knowledge.answer) {
             llmMessages.push({
@@ -3059,6 +3081,7 @@ export class ConversationsService implements OnModuleInit {
             body,
             data.temperature,
             channel,
+            voiceTalk,
           );
         }
 
@@ -3196,6 +3219,7 @@ export class ConversationsService implements OnModuleInit {
     body: string,
     temperature?: number,
     channel: FlowChannel = 'text',
+    voiceTalk: { systemPrompt: string; context?: string } | null = null,
   ): Promise<NodeExecutionResult> {
     const maxAttempts =
       typeof data.maxAttempts === 'number' && data.maxAttempts > 0
@@ -3252,18 +3276,38 @@ export class ConversationsService implements OnModuleInit {
       }
 
       if (stillMissing.length) {
-        // Por voz la pregunta la redacta el LLM de voz (`guided`, plan H4b): se ahorra la llamada
-        // a `generateLlmQueryQuestion`. La extracción de arriba sí sigue usando el LLM de pci.
-        const voiceInstruction =
-          channel === 'voice'
-            ? 'Pedile a la persona, en una sola pregunta corta, los datos que faltan: ' +
-              stillMissing
-                .map((v) => (v.allowedValues?.length ? `${v.label || v.variable} (${v.allowedValues.join(', ')})` : v.label || v.variable))
-                .join('; ') +
-              '.'
-            : null;
-        const question =
-          voiceInstruction ?? (await this.generateLlmQueryQuestion(questionPrompt, llmMessages, stillMissing, temperature));
+        const missingText = stillMissing
+          .map((v) => (v.allowedValues?.length ? `${v.label || v.variable} (${v.allowedValues.join(', ')})` : v.label || v.variable))
+          .join('; ');
+        if (channel === 'voice') {
+          // Por voz habla el LLM de voz (`delegate`) con el prompt del nodo y la fuente de verdad,
+          // igual que el LLM de pci por texto: atiende lo que plantea la persona y pide el dato
+          // cuando corresponde. Antes iba `guided` con solo "pedile los datos que faltan": el bot
+          // pedía la conformidad sin haber respondido la consulta (ensayo del 2026-12-08).
+          const talk = voiceTalk ?? { systemPrompt: questionPrompt };
+          flowState.__awaiting = node.id;
+          flowState.__llmQueryAttempts = anyParsed ? attemptsSoFar + 1 : attemptsSoFar;
+          flowState.__llmQueryTurns = turnsSoFar + 1;
+          flowState.__llmQueryLog = dialog;
+          // Lo que diga el LLM de voz no se conoce acá: para aparear la respuesta del próximo turno
+          // queda qué dato se buscaba.
+          flowState.__llmQueryLastQuestion = `(El asistente atendió la consulta y, si correspondía, preguntó por: ${missingText}.)`;
+          return {
+            delegate: {
+              ...talk,
+              systemPrompt: [
+                talk.systemPrompt,
+                `El flujo de atención necesita saber de la persona: ${missingText}. Primero atendé lo que ` +
+                  'plantea; ese dato pedilo recién cuando corresponda según tus indicaciones, en una pregunta corta.',
+              ]
+                .filter(Boolean)
+                .join('\n\n'),
+            },
+            waitForInput: true,
+            flowState,
+          };
+        }
+        const question = await this.generateLlmQueryQuestion(questionPrompt, llmMessages, stillMissing, temperature);
         flowState.__awaiting = node.id;
         flowState.__llmQueryAttempts = anyParsed ? attemptsSoFar + 1 : attemptsSoFar;
         flowState.__llmQueryTurns = turnsSoFar + 1;
@@ -3272,7 +3316,6 @@ export class ConversationsService implements OnModuleInit {
         // llegue en el próximo turno — sin esto, un "Vicente Lopez" pelado le llega al
         // extractor sin nada que indique de qué dato se trata.
         flowState.__llmQueryLastQuestion = question;
-        if (voiceInstruction) return { guided: { instruction: voiceInstruction }, waitForInput: true, flowState };
         return { responseText: question, waitForInput: true, flowState };
       }
     }
