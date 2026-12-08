@@ -884,7 +884,7 @@ describe('Canal de voz: voice.events y voice.turn (BE-VOZ-*)', () => {
       }
     });
 
-    it('BE-VOZ-44: extracción por voz con fuente de verdad: los fragmentos (retrieve) van como context y como referencia del extractor; con el dato, sigue', async () => {
+    it('BE-VOZ-44: extracción por voz con fuente de verdad: los fragmentos (retrieve) van como context; el extractor con allowedValues no los recibe; con el dato, sigue', async () => {
       const contexts = t.moduleRef.get(ContextSourcesService);
       const tenant = await createTenant(t.prisma, { slug: uniqueSlug('voz-extract-ctx') });
       const source = await createContextSource(t.prisma, { tenantId: tenant.id, name: 'kb', type: 'broker' });
@@ -920,12 +920,56 @@ describe('Canal de voz: voice.events y voice.turn (BE-VOZ-*)', () => {
         // Una sola consulta a la fuente y en fragmentos (C69), no la respuesta generada.
         expect(spy).toHaveBeenCalledTimes(1);
         expect(spy).toHaveBeenCalledWith(tenant.id, source.id, 'quiero cambiar la clave de la VPN', { retrieve: true });
-        // El extractor recibe los fragmentos como referencia.
-        expect(JSON.stringify(llm.calls[llm.calls.length - 1])).toContain('Entrá al portal de autogestión.');
+        // Con allowedValues en todas las variables, el catálogo es esa lista: los fragmentos no
+        // van al extractor (el modelo de pci razona sobre todo lo que recibe y tardaba 4-10 s).
+        expect(JSON.stringify(llm.calls[llm.calls.length - 1])).not.toContain('Entrá al portal de autogestión.');
 
         llm.setReply('conformidad: correcto');
         const done = await turn({ callId, turnId: uid(), kind: 'user', text: 'sí, ya pude, gracias', call: callInfo(ext) });
         expect(literals(done)).toEqual(['Listo.']);
+      } finally {
+        spy.mockRestore();
+        llm.setReply('respuesta simulada del modelo');
+      }
+    });
+
+    it('BE-VOZ-45: extracción por voz con una variable libre: el extractor recibe solo el comienzo de los fragmentos, cortado en un párrafo', async () => {
+      const contexts = t.moduleRef.get(ContextSourcesService);
+      const tenant = await createTenant(t.prisma, { slug: uniqueSlug('voz-extract-cap') });
+      const source = await createContextSource(t.prisma, { tenantId: tenant.id, name: 'kb', type: 'broker' });
+      await createFlow(t.prisma, {
+        name: 'voz extract cap',
+        channel: 'voice',
+        contextSourceId: source.id,
+        nodes: [
+          startNode('start', { noGreeting: true }),
+          inputNode('q', { text: 'Contame.', variableName: 'consulta' }),
+          llmQueryNode('datos', {
+            systemPrompt: 'Respondé con la fuente.',
+            extractFrom: 'consulta: {{consulta}}',
+            extractVariables: [{ variable: 'sede', label: 'Sede' }],
+          }),
+          endNode('fin', 'Listo.'),
+        ],
+        edges: [edge('start', 'q'), edge('q', 'datos'), edge('datos', 'fin')],
+        assign: [{ tenantId: tenant.id, isStart: true }],
+      });
+      const ext = extNumber();
+      await t.prisma.extension.create({ data: { number: ext, name: 'cap', tenantId: tenant.id } });
+
+      const first = `[sedes.md]\nSEDE-CENTRO ${'a'.repeat(1000)}`;
+      const second = `[otro.md]\nSEGUNDO-FRAGMENTO ${'b'.repeat(1000)}`;
+      const spy = jest.spyOn(contexts, 'queryKnowledge').mockResolvedValue({ ok: true, answer: `${first}\n\n${second}` } as never);
+      llm.setReply('sede: NONE');
+      try {
+        const callId = uid();
+        await start(callId, ext);
+        const r = await turn({ callId, turnId: uid(), kind: 'user', text: 'no anda la impresora', call: callInfo(ext) });
+        // El LLM de voz recibe los fragmentos enteros.
+        expect(r.actions[0]).toMatchObject({ type: 'say', mode: 'delegate', context: `${first}\n\n${second}` });
+        const extractor = JSON.stringify(llm.calls[llm.calls.length - 1]);
+        expect(extractor).toContain('SEDE-CENTRO');
+        expect(extractor).not.toContain('SEGUNDO-FRAGMENTO');
       } finally {
         spy.mockRestore();
         llm.setReply('respuesta simulada del modelo');

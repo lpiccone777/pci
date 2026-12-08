@@ -152,6 +152,8 @@ const CLASSIFIER_MAX_TOKENS = 300;
  * líneas, así que el costo real no cambia.
  */
 const LLM_QUERY_EXTRACT_MAX_TOKENS = 2000;
+/** Tope de la fuente que ve el extractor de `llm_query` por voz (ver `voiceExtractReference`). */
+const VOICE_EXTRACT_CONTEXT_MAX_CHARS = 1500;
 
 interface NodeExecutionResult {
   responseText?: string;
@@ -3067,7 +3069,10 @@ export class ConversationsService implements OnModuleInit {
             skillPromptText,
             // La fuente de verdad ya se consultó arriba y quedó como mensaje `system` en
             // `llmMessages`; para el extractor viaja como bloque de referencia, no como turno.
-            ...llmMessages.filter((m) => m.role === 'system').map((m) => m.content),
+            // Por voz son fragmentos para el LLM de voz y van recortados (`voiceExtractReference`).
+            ...(voiceTalk
+              ? [this.voiceExtractReference(voiceTalk.context, data.extractVariables)]
+              : llmMessages.filter((m) => m.role === 'system').map((m) => m.content)),
           ].filter((s): s is string => !!s && !!s.trim());
 
           return this.executeLlmQueryExtraction(
@@ -3208,6 +3213,33 @@ export class ConversationsService implements OnModuleInit {
    * `flowState.__llmQueryLog`, así una respuesta corta ("Vicente Lopez", "sí", "el primero")
    * se clasifica junto a la pregunta que la motivó y no suelta.
    */
+  /**
+   * Lo que el extractor de `llm_query` ve de la fuente cuando el canal es voz. Los fragmentos
+   * (`retrieve`) se piden para que el LLM de voz responda la consulta; al extractor solo le
+   * sirven para normalizar valores, y el modelo de pci razona sobre todo lo que recibe: con
+   * ~4.300 caracteres tardaba 4-10 s por turno (medido 2026-12-08). Por eso:
+   * - si todas las variables tienen `allowedValues`, nada: el catálogo ya es esa lista;
+   * - si no, los primeros `VOICE_EXTRACT_CONTEXT_MAX_CHARS` (los fragmentos vienen ordenados
+   *   por relevancia), cortando en un límite de párrafo.
+   */
+  private voiceExtractReference(
+    context: string | undefined,
+    variables: Array<{ allowedValues?: string[] }>,
+  ): string | undefined {
+    if (!context?.trim()) return undefined;
+    if (variables.every((v) => v.allowedValues?.length)) return undefined;
+    let fragments = context;
+    if (context.length > VOICE_EXTRACT_CONTEXT_MAX_CHARS) {
+      const head = context.slice(0, VOICE_EXTRACT_CONTEXT_MAX_CHARS);
+      const cut = head.lastIndexOf('\n\n');
+      fragments = cut > VOICE_EXTRACT_CONTEXT_MAX_CHARS / 2 ? head.slice(0, cut) : head;
+    }
+    return (
+      `Contexto de la fuente de verdad vinculada a este flujo (información autoritativa, ` +
+      `priorizala si contradice lo que ya sabés):\n${fragments}`
+    );
+  }
+
   private async executeLlmQueryExtraction(
     node: any,
     data: any,
