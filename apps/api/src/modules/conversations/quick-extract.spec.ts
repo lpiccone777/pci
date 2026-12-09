@@ -34,6 +34,21 @@ describe('quickExtractValue (respuestas obvias sin LLM)', () => {
     expect(quickExtractValue('Centro o Norte', sedes)).toBeNull();
   });
 
+  it('un sí con otras palabras no es la conformidad: al LLM', () => {
+    expect(quickExtractValue('si me refiero a Baste Rica', conformidad)).toBeNull();
+    expect(quickExtractValue('sí, en Bazterrica', conformidad)).toBeNull();
+  });
+
+  it('por voz, solo si lo último que preguntó el bot fue si se resolvió, sin opciones', () => {
+    const resolved = { question: 'Entrá al portal de autogestión. ¿Pudiste resolverlo?' };
+    expect(quickExtractValue('sí, ya pude', conformidad, resolved)).toBe('correcto');
+    expect(quickExtractValue('no, sigue igual', conformidad, { question: '¿Te funcionó?' })).toBe('incorrecto');
+    expect(quickExtractValue('sí', conformidad, { question: '¿Te referís a DM Bazterrica o a LM Bazterrica?' })).toBeNull();
+    expect(quickExtractValue('sí', conformidad, { question: '¿Estás conectado desde la red de la empresa?' })).toBeNull();
+    expect(quickExtractValue('sí', conformidad, { question: 'Entrá al portal.' })).toBeNull();
+    expect(quickExtractValue('sí', conformidad, { question: '' })).toBeNull();
+  });
+
   it('sin allowedValues, nunca', () => {
     expect(quickExtractValue('sí', undefined)).toBeNull();
     expect(quickExtractValue('sí', [])).toBeNull();

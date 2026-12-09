@@ -1007,7 +1007,8 @@ describe('Canal de voz: voice.events y voice.turn (BE-VOZ-*)', () => {
         const callId = uid();
         await start(callId, ext);
         const before = llm.calls.length;
-        const r = await turn({ callId, turnId: uid(), kind: 'user', text: 'no puedo blanquear la clave de la VPN', call: callInfo(ext) });
+        const t1 = uid();
+        const r = await turn({ callId, turnId: t1, kind: 'user', text: 'no puedo blanquear la clave de la VPN', call: callInfo(ext) });
         // Atiende la consulta (delegate) sin pasar por el extractor.
         expect(r.actions[0]).toMatchObject({ type: 'say', mode: 'delegate' });
         expect(r.actions[0].systemPrompt).toContain('Respondé la consulta.');
@@ -1015,12 +1016,35 @@ describe('Canal de voz: voice.events y voice.turn (BE-VOZ-*)', () => {
         expect(r.actions[0].temperature).toBe(0.2);
         expect(llm.calls.length).toBe(before);
 
-        // "sí, ya pude" con correcto/incorrecto se resuelve sin LLM (quick-extract): el modelo
+        // Un "sí" a otra pregunta del LLM de voz ("¿A o B?") no es la conformidad: va al extractor,
+        // que recibe la pregunta que se oyó (no el texto genérico del nodo).
+        llm.setReply('conformidad: NONE');
+        const t2 = uid();
+        const other = await turn({
+          callId,
+          turnId: t2,
+          kind: 'user',
+          text: 'sí, me refiero a Bazterrica',
+          previous: { turnId: t1, heardText: '¿Te referís a DM Bazterrica o a LM Bazterrica?', interrupted: false },
+          call: callInfo(ext),
+        });
+        expect(other.actions[0]).toMatchObject({ type: 'say', mode: 'delegate' });
+        expect(llm.calls.length).toBe(before + 1);
+        expect(JSON.stringify(llm.calls[llm.calls.length - 1])).toContain('¿Te referís a DM Bazterrica o a LM Bazterrica?');
+
+        // "sí, ya pude" a "¿Pudiste resolverlo?" se resuelve sin LLM (quick-extract): el modelo
         // diría incorrecto y no se lo consulta.
         llm.setReply('conformidad: incorrecto');
-        const done = await turn({ callId, turnId: uid(), kind: 'user', text: 'sí, ya pude', call: callInfo(ext) });
+        const done = await turn({
+          callId,
+          turnId: uid(),
+          kind: 'user',
+          text: 'sí, ya pude',
+          previous: { turnId: t2, heardText: 'Entrá al portal de autogestión. ¿Pudiste resolverlo?', interrupted: false },
+          call: callInfo(ext),
+        });
         expect(literals(done)).toEqual(['Listo, correcto.']);
-        expect(llm.calls.length).toBe(before);
+        expect(llm.calls.length).toBe(before + 1);
       } finally {
         llm.setReply('respuesta simulada del modelo');
       }

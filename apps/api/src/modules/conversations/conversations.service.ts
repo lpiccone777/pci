@@ -3292,8 +3292,16 @@ export class ConversationsService implements OnModuleInit {
     const dialog: Array<{ question: string; answer: string }> = resuming
       ? [...(flowState.__llmQueryLog || [])]
       : [];
-    if (resuming && flowState.__llmQueryLastQuestion) {
-      dialog.push({ question: flowState.__llmQueryLastQuestion, answer: body });
+    // Por voz, lo que preguntó el bot lo redactó el LLM de voz: es el último mensaje del asistente
+    // (lo que se oyó), no el texto genérico que dejó el nodo. Con eso el extractor sabe a qué se
+    // contesta ("sí, me refiero a Bazterrica" no es la conformidad; ensayo del 2026-12-09).
+    // Si el voicebot no mandó lo que se oyó, queda `DELEGATED_PLACEHOLDER`: eso no es una pregunta.
+    const lastBotRaw =
+      channel === 'voice' ? [...llmMessages].reverse().find((m) => m.role === 'assistant')?.content?.trim() : undefined;
+    const lastBotText = lastBotRaw && lastBotRaw !== DELEGATED_PLACEHOLDER ? lastBotRaw : undefined;
+    const lastQuestion = lastBotText || flowState.__llmQueryLastQuestion;
+    if (resuming && lastQuestion) {
+      dialog.push({ question: lastQuestion, answer: body });
     }
 
     // "Solo preguntar" (`data.askFirst`): el dato es la respuesta a lo que el nodo hace (ej. la
@@ -3318,7 +3326,8 @@ export class ConversationsService implements OnModuleInit {
       const quick: Record<string, string> = {};
       if (resuming) {
         for (const v of pending) {
-          const value = quickExtractValue(body, v.allowedValues);
+          // Por voz, el sí/no vale solo si lo último que preguntó el bot fue si se resolvió.
+          const value = quickExtractValue(body, v.allowedValues, channel === 'voice' ? { question: lastBotText ?? '' } : {});
           if (value) quick[this.stripVariableBraces(v.variable)] = value;
         }
         if (Object.keys(quick).length) {
