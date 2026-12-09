@@ -18,6 +18,7 @@ import { normalizeExtension } from '../../common/extension-number';
 import { TwilioMediaService, StoredAttachment } from '../../common/twilio-media.service';
 import { UnknownSenderLogService } from './unknown-sender-log.service';
 import { quickExtractValue } from './quick-extract';
+import { matchAllowedValue } from './allowed-values';
 import { createHash } from 'crypto';
 import {
   DELEGATE_CONTEXT_TIMEOUT_NO_PROGRESS_MS,
@@ -3525,6 +3526,9 @@ export class ConversationsService implements OnModuleInit {
         : '') +
       'Tu única tarea ahora: leer el texto del usuario que viene a continuación y determinar, para ' +
       `cada uno de estos datos, si el usuario lo indicó ahí:\n${items.map((i) => i.line).join('\n')}\n\n` +
+      'Si hay preguntas y respuestas, un dato vale solo si el usuario lo respondió a la ' +
+      'pregunta por ese dato: la respuesta a otra pregunta (un paso intermedio, otro dato) ' +
+      'es NONE para este.\n\n' +
       'En esta llamada NO sos un asistente conversacional: no saludes, no le preguntes nada al ' +
       'usuario, no redactes mensajes para él ni confirmes datos. Solo clasificás.\n\n' +
       'Respondé UNA línea por dato, en este formato exacto ("clave: valor"):\n' +
@@ -3587,17 +3591,19 @@ export class ConversationsService implements OnModuleInit {
         // porque no se haya dicho. Primero intenta igualdad normalizada; si no hay,
         // contención en cualquier sentido (agarra tanto "alta" dentro de "alta
         // prioridad" como al revés).
-        const normalized = this.normalizeForMatch(value);
-        const matched =
-          spec.allowedValues.find((v) => this.normalizeForMatch(v) === normalized) ||
-          spec.allowedValues.find((v) => {
-            const nv = this.normalizeForMatch(v);
-            return nv.length > 0 && (normalized.includes(nv) || nv.includes(normalized));
-          });
-        outcomes[key] = matched || 'NONE';
+        // Por palabras enteras (`matchAllowedValue`): por subcadena, "incorrecto …"
+        // contenía "correcto".
+        outcomes[key] = matchAllowedValue(value, spec.allowedValues) || 'NONE';
       }
     }
 
+    // Solo los valores del catálogo o NONE/REFUSED; lo crudo del modelo no se loguea.
+    const shown = (key: string) => {
+      const value = outcomes[key];
+      const closed = pending.some((v) => this.stripVariableBraces(v.variable) === key && v.allowedValues?.length);
+      return closed || value === 'NONE' || value === 'REFUSED' || value === LLM_QUERY_UNPARSEABLE ? value : '(valor)';
+    };
+    this.logger.log(`extractLlmQueryValues: ${items.map(({ key }) => `${key}=${shown(key)}`).join(', ')}`);
     return outcomes;
   }
 
