@@ -138,10 +138,11 @@ export const VOICE_LLM_PROVIDERS = ['openai', 'gemini', 'claude', 'openrouter', 
 export type VoiceLlmProvider = (typeof VOICE_LLM_PROVIDERS)[number];
 
 /** Proveedores de TTS del voicebot [C66]. Piper corre en el mismo host que el voicebot. */
-export const VOICE_TTS_PROVIDERS = ['minimax', 'piper'] as const;
+export const VOICE_TTS_PROVIDERS = ['minimax', 'piper', 'elevenlabs'] as const;
 export const VOICE_TTS_PROVIDER_KEY = 'VOICEBOT_TTS_PROVIDER';
 const ONLY_MINIMAX_TTS = { key: VOICE_TTS_PROVIDER_KEY, values: ['minimax'] };
 const ONLY_PIPER_TTS = { key: VOICE_TTS_PROVIDER_KEY, values: ['piper'] };
+const ONLY_ELEVENLABS_TTS = { key: VOICE_TTS_PROVIDER_KEY, values: ['elevenlabs'] };
 
 /**
  * De dónde salen la key y la base URL del LLM de voz según el proveedor [C53]: las que pci ya
@@ -596,7 +597,7 @@ export const VOICEBOT_SETTINGS: SettingDefinition[] = [
   }),
 
   // --- TTS --- (key y URL compartidas con el LLM de voz; independientes del chat [DA13])
-  // [C66] Proveedor de TTS: minimax o piper. La base URL y la key de MiniMax se ven siempre
+  // [C66, C74] Proveedor de TTS: minimax, piper o elevenlabs. La base URL y la key de MiniMax se ven siempre
   // (las usa también el LLM de voz); modelo, velocidad e idioma solo con minimax; la voz de
   // MiniMax se ve con los dos (con piper es el respaldo si Piper no responde).
   voicebot('VOICEBOT_TTS_PROVIDER', {
@@ -608,8 +609,9 @@ export const VOICEBOT_SETTINGS: SettingDefinition[] = [
     allowedValues: [...VOICE_TTS_PROVIDERS],
     description:
       'minimax: la API de MiniMax. piper: un servidor de piper-tts en el mismo host que el voicebot ' +
-      '(voz rioplatense). El voicebot levanta Piper al elegir piper y lo baja al volver a minimax. ' +
-      'Para pasar a piper, cargá y guardá primero la URL de Piper. Cambiar el proveedor o la voz ' +
+      '(voz rioplatense). El voicebot levanta Piper al elegir piper y lo baja con otro proveedor. ' +
+      'elevenlabs: la API de ElevenLabs. Para pasar a piper o elevenlabs, cargá y guardá primero ' +
+      'la URL de Piper o la key y la voz de ElevenLabs. Cambiar el proveedor o la voz ' +
       'regraba las frases pregrabadas del voicebot.',
   }),
   voicebot('MINIMAX_BASE_URL', {
@@ -647,8 +649,8 @@ export const VOICEBOT_SETTINGS: SettingDefinition[] = [
     label: 'Voz de MiniMax',
     defaultValue: '',
     description:
-      'Id de la voz. Obligatoria si el proveedor de TTS es minimax. Opcional con Piper: voz de ' +
-      'respaldo si Piper no responde.',
+      'Id de la voz. Obligatoria si el proveedor de TTS es minimax. Opcional con Piper o ElevenLabs: ' +
+      'voz de respaldo si el proveedor no responde.',
   }),
   voicebot('MINIMAX_TTS_SPEED', {
     key: 'VOICEBOT_MINIMAX_TTS_SPEED',
@@ -746,6 +748,83 @@ export const VOICEBOT_SETTINGS: SettingDefinition[] = [
     max: 1.5,
     visibleWhen: ONLY_PIPER_TTS,
     description: 'noise_w de Piper: más alto = duración de los sonidos más variable.',
+  }),
+  // [C74] ElevenLabs: key y voz obligatorias solo con ese proveedor.
+  voicebot('ELEVENLABS_API_KEY', {
+    key: 'VOICEBOT_ELEVENLABS_API_KEY',
+    type: 'string',
+    group: 'Mensajería: Voicebot (TTS)',
+    label: 'API key de ElevenLabs',
+    defaultValue: '',
+    secret: true,
+    visibleWhen: ONLY_ELEVENLABS_TTS,
+    requiredWhen: ONLY_ELEVENLABS_TTS,
+    description:
+      'Con permiso de Text to Speech alcanza. Se guarda cifrada. Obligatoria con ElevenLabs. Las ' +
+      'voces de la biblioteca de ElevenLabs piden un plan pago para usarse por API.',
+  }),
+  voicebot('ELEVENLABS_VOICE_ID', {
+    key: 'VOICEBOT_ELEVENLABS_VOICE_ID',
+    type: 'string',
+    group: 'Mensajería: Voicebot (TTS)',
+    label: 'Voz de ElevenLabs',
+    defaultValue: '',
+    visibleWhen: ONLY_ELEVENLABS_TTS,
+    requiredWhen: ONLY_ELEVENLABS_TTS,
+    description: 'Voice ID de la voz (en ElevenLabs, Voices → la voz → ID). Obligatoria con ElevenLabs.',
+  }),
+  voicebot('ELEVENLABS_MODEL', {
+    key: 'VOICEBOT_ELEVENLABS_MODEL',
+    type: 'string',
+    group: 'Mensajería: Voicebot (TTS)',
+    label: 'Modelo de ElevenLabs',
+    defaultValue: 'eleven_flash_v2_5',
+    visibleWhen: ONLY_ELEVENLABS_TTS,
+    description:
+      'eleven_flash_v2_5: el de menor demora, pensado para voz en vivo. eleven_multilingual_v2 ' +
+      'suena más natural pero tarda más.',
+  }),
+  voicebot('ELEVENLABS_LANGUAGE', {
+    key: 'VOICEBOT_ELEVENLABS_LANGUAGE',
+    type: 'string',
+    group: 'Mensajería: Voicebot (TTS)',
+    label: 'Idioma',
+    defaultValue: 'es',
+    visibleWhen: ONLY_ELEVENLABS_TTS,
+    description: 'Código ISO 639-1 que se le pasa al modelo. auto = que lo detecte (para modelos que no lo aceptan).',
+  }),
+  voicebot('ELEVENLABS_STABILITY', {
+    key: 'VOICEBOT_ELEVENLABS_STABILITY',
+    type: 'number',
+    group: 'Mensajería: Voicebot (TTS)',
+    label: 'Estabilidad',
+    defaultValue: '',
+    min: 0,
+    max: 1,
+    visibleWhen: ONLY_ELEVENLABS_TTS,
+    description: 'Más alto = más pareja; más bajo = más expresiva. Vacío = el de la voz.',
+  }),
+  voicebot('ELEVENLABS_SIMILARITY', {
+    key: 'VOICEBOT_ELEVENLABS_SIMILARITY',
+    type: 'number',
+    group: 'Mensajería: Voicebot (TTS)',
+    label: 'Parecido a la voz original',
+    defaultValue: '',
+    min: 0,
+    max: 1,
+    visibleWhen: ONLY_ELEVENLABS_TTS,
+    description: 'similarity_boost de ElevenLabs. Vacío = el de la voz.',
+  }),
+  voicebot('ELEVENLABS_SPEED', {
+    key: 'VOICEBOT_ELEVENLABS_SPEED',
+    type: 'number',
+    group: 'Mensajería: Voicebot (TTS)',
+    label: 'Velocidad',
+    defaultValue: '',
+    min: 0.7,
+    max: 1.2,
+    visibleWhen: ONLY_ELEVENLABS_TTS,
+    description: '1 = normal. Vacío = el de la voz.',
   }),
   voicebot('CALL_AUDIO_SAMPLE_RATE', {
     key: 'VOICEBOT_CALL_AUDIO_SAMPLE_RATE',
