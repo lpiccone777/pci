@@ -1015,9 +1015,12 @@ describe('Canal de voz: voice.events y voice.turn (BE-VOZ-*)', () => {
         expect(r.actions[0].temperature).toBe(0.2);
         expect(llm.calls.length).toBe(before);
 
-        llm.setReply('conformidad: correcto');
+        // "sí, ya pude" con correcto/incorrecto se resuelve sin LLM (quick-extract): el modelo
+        // diría incorrecto y no se lo consulta.
+        llm.setReply('conformidad: incorrecto');
         const done = await turn({ callId, turnId: uid(), kind: 'user', text: 'sí, ya pude', call: callInfo(ext) });
         expect(literals(done)).toEqual(['Listo, correcto.']);
+        expect(llm.calls.length).toBe(before);
       } finally {
         llm.setReply('respuesta simulada del modelo');
       }

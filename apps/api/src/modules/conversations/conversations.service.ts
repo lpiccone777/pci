@@ -17,6 +17,7 @@ import { stripArgentinaMobileNine } from '../../common/phone.util';
 import { normalizeExtension } from '../../common/extension-number';
 import { TwilioMediaService, StoredAttachment } from '../../common/twilio-media.service';
 import { UnknownSenderLogService } from './unknown-sender-log.service';
+import { quickExtractValue } from './quick-extract';
 import { createHash } from 'crypto';
 import {
   DELEGATE_CONTEXT_TIMEOUT_NO_PROGRESS_MS,
@@ -3312,9 +3313,25 @@ export class ConversationsService implements OnModuleInit {
 
     if (pending.length) {
       const analysisText = this.buildExtractionInput(data, flowState, body, dialog);
+      // Respuesta obvia a lo que el nodo preguntó ("sí, ya pude" con `correcto`/`incorrecto`): sin LLM,
+      // que tardaba de 2,6 a 10 s en decidirlo (ver quick-extract.ts). Lo demás, al extractor.
+      const quick: Record<string, string> = {};
+      if (resuming) {
+        for (const v of pending) {
+          const value = quickExtractValue(body, v.allowedValues);
+          if (value) quick[this.stripVariableBraces(v.variable)] = value;
+        }
+        if (Object.keys(quick).length) {
+          this.logger.log(`llm_query '${node.id}': resuelto sin LLM: ${Object.keys(quick).join(', ')}.`);
+        }
+      }
+      const forLlm = pending.filter((v) => !quick[this.stripVariableBraces(v.variable)]);
       const outcomes: Record<string, string> = askFirst
         ? {}
-        : await this.extractLlmQueryValues(analysisText, pending, referenceBlocks);
+        : {
+            ...(forLlm.length ? await this.extractLlmQueryValues(analysisText, forLlm, referenceBlocks) : {}),
+            ...quick,
+          };
       const stillMissing: typeof pending = [];
 
       // ¿El modelo hizo la tarea en esta pasada? Con al menos una línea parseable sí: el
