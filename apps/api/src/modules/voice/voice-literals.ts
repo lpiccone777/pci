@@ -25,7 +25,20 @@ export const identifyAskDocument = (label: string) => `Para identificarte, decim
 export const identifyRetryDocument = (label: string) =>
   `No pude encontrarte con esos datos. Probemos de nuevo: decime tu número de ${label}.`;
 
-/** El menú como se dice (y como se escribe sin botones): encabezado y opciones numeradas. */
+/**
+ * El menú por voz [C73]: las opciones en una sola frase, `1. Afirmativo, 2. Negativo, 3. Volver.`
+ * Con una opción por línea el TTS hacía la pausa en el punto del número y pegaba el número
+ * siguiente al texto anterior. Etiquetas sin espacios ni puntuación sobrante al final.
+ */
+export function voiceMenuText(text: string | undefined, options: Array<{ label?: string }>): string {
+  const header = (text ?? '').trim();
+  const list = options.map((opt, idx) => `${idx + 1}. ${(opt.label ?? '').replace(/[\s.,;]+$/, '')}`).join(', ');
+  if (!list) return header;
+  if (!header) return `${list}.`;
+  return /[.!?:;…]$/.test(header) ? `${header} ${list}.` : `${header}. ${list}.`;
+}
+
+/** El menú como se escribe sin botones: encabezado y una opción numerada por línea. */
 export function spokenMenuText(text: string | undefined, options: Array<{ label?: string }>): string {
   return ((text ?? '') + '\n' + options.map((opt, idx) => `${idx + 1}. ${opt.label}`).join('\n')).trim();
 }
@@ -79,7 +92,7 @@ export function collectVoiceLiterals(flows: FlowGraph[]): string[] {
         case 'menu': {
           const options: any[] = Array.isArray(data.options) ? data.options : [];
           for (const shown of [options, [...options, { label: BACK_LABEL, value: '__volver' }]]) {
-            const menu = spokenMenuText(data.text, shown);
+            const menu = voiceMenuText(data.text, shown);
             add(menu);
             for (const opt of shown) {
               if (opt.value === '__volver') continue;

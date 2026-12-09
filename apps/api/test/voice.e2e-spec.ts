@@ -62,6 +62,7 @@ type Reply = {
     instruction?: string;
     facts?: Record<string, string>;
     context?: string;
+    temperature?: number;
     extension?: string;
   }>;
   awaitInput: boolean;
@@ -441,7 +442,7 @@ describe('Canal de voz: voice.events y voice.turn (BE-VOZ-*)', () => {
 
       const callId = uid();
       const first = await start(callId, ext);
-      expect(literals(first)).toEqual(['¿Qué necesitás?\n1. Soporte\n2. Ventas']);
+      expect(literals(first)).toEqual(['¿Qué necesitás? 1. Soporte, 2. Ventas.']);
 
       const chosen = await turn({ callId, turnId: uid(), kind: 'user', text: '1', call: callInfo(ext) });
       expect(chosen.actions).toEqual([{ type: 'say', mode: 'delegate', systemPrompt: 'Sos el asistente de soporte.' }]);
@@ -798,7 +799,7 @@ describe('Canal de voz: voice.events y voice.turn (BE-VOZ-*)', () => {
       const callId = uid();
       await start(callId, ext);
       const r = await sayOn(callId, ext, '¿Me escuchás? Opción 2.');
-      expect(literals(r)).toEqual(['La opción "Opción 2" no está disponible.\n\nElegí una opción:\n1. Opción 1\n2. Opción 2']);
+      expect(literals(r)).toEqual(['La opción "Opción 2" no está disponible.\n\nElegí una opción: 1. Opción 1, 2. Opción 2.']);
       expect(literals(await sayOn(callId, ext, 'la uno'))).toEqual(['Elegiste la opción 1.', '¿Algo más?']);
     });
 
@@ -849,14 +850,14 @@ describe('Canal de voz: voice.events y voice.turn (BE-VOZ-*)', () => {
         ['#', 'Esa tecla no corresponde a ninguna opción.'],
       ]) {
         const r = await turn({ callId, turnId: uid(), kind: 'user', dtmf: key, call: callInfo(ext) });
-        expect(r.actions).toEqual([{ type: 'say', mode: 'literal', text: `${notice}\n\nElegí:\n1. Uno\n2. Dos` }]);
+        expect(r.actions).toEqual([{ type: 'say', mode: 'literal', text: `${notice}\n\nElegí: 1. Uno, 2. Dos.` }]);
       }
       // Sigue en el menú: la tecla 1 elige.
       expect(literals(await turn({ callId, turnId: uid(), kind: 'user', dtmf: '1', call: callInfo(ext) }))).toEqual(['Listo.']);
       // Y esos avisos son literales fijos: viajan en voiceLiterals.
       const lits = (await t.moduleRef.get(IntegrationsConfigService).voicebotConfig()).voiceLiterals;
-      expect(lits).toContain('La opción 3 no existe.\n\nElegí:\n1. Uno\n2. Dos');
-      expect(lits).toContain('Esa tecla no corresponde a ninguna opción.\n\nElegí:\n1. Uno\n2. Dos');
+      expect(lits).toContain('La opción 3 no existe.\n\nElegí: 1. Uno, 2. Dos.');
+      expect(lits).toContain('Esa tecla no corresponde a ninguna opción.\n\nElegí: 1. Uno, 2. Dos.');
     });
 
     it('BE-VOZ-26: llm_query en extracción por voz: habla el LLM de voz (delegate) con el prompt del nodo y lo que falta; pci solo extrae', async () => {
@@ -917,6 +918,8 @@ describe('Canal de voz: voice.events y voice.turn (BE-VOZ-*)', () => {
         expect(r.actions[0]).toMatchObject({ type: 'say', mode: 'delegate', context: 'Entrá al portal de autogestión.' });
         expect(r.actions[0].systemPrompt).toContain('Respondé con la fuente.');
         expect(r.actions[0].systemPrompt).toContain('Conformidad (correcto, incorrecto)');
+        // Sin temperatura en el nodo, el delegate no la lleva (C73).
+        expect(r.actions[0]).not.toHaveProperty('temperature');
         // Una sola consulta a la fuente y en fragmentos (C69), no la respuesta generada.
         expect(spy).toHaveBeenCalledTimes(1);
         expect(spy).toHaveBeenCalledWith(tenant.id, source.id, 'quiero cambiar la clave de la VPN', { retrieve: true });
@@ -988,6 +991,7 @@ describe('Canal de voz: voice.events y voice.turn (BE-VOZ-*)', () => {
           llmQueryNode('datos', {
             systemPrompt: 'Respondé la consulta.',
             askFirst: true,
+            temperature: 0.2,
             extractVariables: [{ variable: 'conformidad', label: 'Conformidad', allowedValues: ['correcto', 'incorrecto'] }],
           }),
           endNode('fin', 'Listo, {{conformidad}}.'),
@@ -1007,6 +1011,8 @@ describe('Canal de voz: voice.events y voice.turn (BE-VOZ-*)', () => {
         // Atiende la consulta (delegate) sin pasar por el extractor.
         expect(r.actions[0]).toMatchObject({ type: 'say', mode: 'delegate' });
         expect(r.actions[0].systemPrompt).toContain('Respondé la consulta.');
+        // C73: la temperatura del nodo viaja en el delegate.
+        expect(r.actions[0].temperature).toBe(0.2);
         expect(llm.calls.length).toBe(before);
 
         llm.setReply('conformidad: correcto');

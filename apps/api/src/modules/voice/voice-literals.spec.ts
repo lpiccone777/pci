@@ -1,4 +1,4 @@
-import { VOICE_TEXTS, collectVoiceLiterals } from './voice-literals';
+import { VOICE_TEXTS, collectVoiceLiterals, voiceMenuText } from './voice-literals';
 
 describe('voice-literals', () => {
   const flow = {
@@ -22,10 +22,19 @@ describe('voice-literals', () => {
 
   it('el menú con y sin "Volver", y el aviso solo para la opción sin salida', () => {
     const lits = collectVoiceLiterals([flow]);
-    expect(lits).toContain('Elegí:\n1. Uno\n2. Dos');
-    expect(lits).toContain('Elegí:\n1. Uno\n2. Dos\n3. Volver');
-    expect(lits).toContain('La opción "Dos" no está disponible.\n\nElegí:\n1. Uno\n2. Dos');
+    expect(lits).toContain('Elegí: 1. Uno, 2. Dos.');
+    expect(lits).toContain('Elegí: 1. Uno, 2. Dos, 3. Volver.');
+    expect(lits).toContain('La opción "Dos" no está disponible.\n\nElegí: 1. Uno, 2. Dos.');
     expect(lits.join('|')).not.toContain('La opción "Uno" no está disponible.');
+  });
+
+  it('menú por voz en una frase (C73): coma entre opciones, punto final, etiquetas sin espacios ni puntuación sobrante', () => {
+    expect(voiceMenuText('¿Querés que pasemos tu consulta?', [{ label: 'Afirmativo  ' }, { label: 'Negativo' }, { label: 'Volver' }])).toBe(
+      '¿Querés que pasemos tu consulta? 1. Afirmativo, 2. Negativo, 3. Volver.',
+    );
+    expect(voiceMenuText('Elegí una opción', [{ label: 'Sí.' }, { label: 'No' }])).toBe('Elegí una opción. 1. Sí, 2. No.');
+    expect(voiceMenuText('', [{ label: 'Uno' }])).toBe('1. Uno.');
+    expect(voiceMenuText('Solo texto', [])).toBe('Solo texto');
   });
 
   it('identificar por voz: preguntas y reintentos de los dos modos', () => {

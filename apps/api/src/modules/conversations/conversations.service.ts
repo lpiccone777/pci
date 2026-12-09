@@ -33,6 +33,7 @@ import {
   menuMissingKeyNotice,
   menuUnavailableNotice,
   spokenMenuText,
+  voiceMenuText,
 } from '../voice/voice-literals';
 
 /**
@@ -152,6 +153,19 @@ const CLASSIFIER_MAX_TOKENS = 300;
  * líneas, así que el costo real no cambia.
  */
 const LLM_QUERY_EXTRACT_MAX_TOKENS = 2000;
+
+/**
+ * C73: el `delegate` de un `llm_query` lleva la temperatura del nodo, si el nodo la define, para
+ * que valga también por voz (el voicebot la acota a lo que acepta su proveedor).
+ */
+function withNodeTemperature<T extends { systemPrompt: string; context?: string }>(
+  delegate: T,
+  data: { temperature?: unknown },
+): T & { temperature?: number } {
+  return typeof data.temperature === 'number' && Number.isFinite(data.temperature)
+    ? { ...delegate, temperature: data.temperature }
+    : delegate;
+}
 /** Tope de la fuente que ve el extractor de `llm_query` por voz (ver `voiceExtractReference`). */
 const VOICE_EXTRACT_CONTEXT_MAX_CHARS = 1500;
 
@@ -169,7 +183,7 @@ interface NodeExecutionResult {
   interactive?: WhatsAppInteractive;
   flowState?: any;
   /** Solo por voz: charla libre a cargo del LLM de voz (contrato §5.4, `delegate`). */
-  delegate?: { systemPrompt: string; context?: string };
+  delegate?: { systemPrompt: string; context?: string; temperature?: number };
   /** Solo por voz: lo que hay que comunicar, dicho por el LLM de voz (contrato §5.4, `guided`). */
   guided?: { instruction: string; facts?: Record<string, string> };
   /** Solo por voz: nodo *Transferir a interno* — el voicebot transfiere y la llamada termina para el bot. */
@@ -195,7 +209,7 @@ export type { FlowChannel };
 export type VoiceAction =
   | { type: 'say'; mode: 'literal'; text: string }
   | { type: 'say'; mode: 'guided'; instruction: string; facts: Record<string, string> }
-  | { type: 'say'; mode: 'delegate'; systemPrompt: string; context?: string }
+  | { type: 'say'; mode: 'delegate'; systemPrompt: string; context?: string; temperature?: number }
   | { type: 'hangup' }
   | { type: 'transfer'; extension: string; via: TransferVia; announce?: string; failText?: string };
 
@@ -2398,7 +2412,9 @@ export class ConversationsService implements OnModuleInit {
           // del mensaje interactivo real — listarlas dos veces sería redundante.
           const menuText = interactive
             ? (data.text ?? '').trim() || 'Elegí una opción:'
-            : spokenMenuText(data.text, displayOptions);
+            : channel === 'voice'
+              ? voiceMenuText(data.text, displayOptions)
+              : spokenMenuText(data.text, displayOptions);
           return { responseText: notice ? `${notice}\n\n${menuText}` : menuText, interactive, waitForInput: true, flowState };
         };
 
@@ -2946,13 +2962,16 @@ export class ConversationsService implements OnModuleInit {
         // El modo extracción sigue por acá (usa el LLM de pci, fuera del presupuesto de 300 ms).
         if (channel === 'voice' && !data.extractVariables?.length) {
           return {
-            delegate: await this.voiceDelegate(
-              await this.llmQuerySystemPrompt(data, flowState, skillPromptText, tenantId),
-              tenantId,
-              contextSourceId,
-              body,
-              conversation,
-              progress,
+            delegate: withNodeTemperature(
+              await this.voiceDelegate(
+                await this.llmQuerySystemPrompt(data, flowState, skillPromptText, tenantId),
+                tenantId,
+                contextSourceId,
+                body,
+                conversation,
+                progress,
+              ),
+              data,
             ),
           };
         }
@@ -3337,16 +3356,19 @@ export class ConversationsService implements OnModuleInit {
           // queda qué dato se buscaba.
           flowState.__llmQueryLastQuestion = `(El asistente atendió la consulta y, si correspondía, preguntó por: ${missingText}.)`;
           return {
-            delegate: {
-              ...talk,
-              systemPrompt: [
-                talk.systemPrompt,
-                `El flujo de atención necesita saber de la persona: ${missingText}. Primero atendé lo que ` +
-                  'plantea; ese dato pedilo recién cuando corresponda según tus indicaciones, en una pregunta corta.',
-              ]
-                .filter(Boolean)
-                .join('\n\n'),
-            },
+            delegate: withNodeTemperature(
+              {
+                ...talk,
+                systemPrompt: [
+                  talk.systemPrompt,
+                  `El flujo de atención necesita saber de la persona: ${missingText}. Primero atendé lo que ` +
+                    'plantea; ese dato pedilo recién cuando corresponda según tus indicaciones, en una pregunta corta.',
+                ]
+                  .filter(Boolean)
+                  .join('\n\n'),
+              },
+              data,
+            ),
             waitForInput: true,
             flowState,
           };
