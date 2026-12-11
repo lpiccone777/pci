@@ -1927,7 +1927,14 @@ function NodeProperties({
             >
               <option value="documento">Número de documento</option>
               <option value="legajo">Número de legajo</option>
+              <option value="nombre">Solo nombre y apellido (sin documento)</option>
             </select>
+            {data.idLabel === 'nombre' && (
+              <p className="text-xs text-gray-500 mt-1">
+                No consulta InvGate: valida nombre y apellido contra los usuarios de la empresa. El campo de InvGate y la
+                pregunta por el número no se usan.
+              </p>
+            )}
           </div>
           <div>
             <label className="block text-sm font-medium mb-1">Campo de InvGate</label>

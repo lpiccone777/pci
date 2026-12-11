@@ -714,6 +714,31 @@ describe('Canal de voz: voice.events y voice.turn (BE-VOZ-*)', () => {
       expect(fetchMock.requests.length).toBe(before);
     });
 
+    it('BE-VOZ-30: nodo con idLabel "nombre": con InvGate configurado no pide documento ni consulta InvGate → reconocido por nombre', async () => {
+      await createFlow(t.prisma, {
+        name: 'identificación solo nombre',
+        channel: 'voice',
+        nodes: [
+          startNode('start', { noGreeting: true }),
+          node('ident', 'voice_identify', { idLabel: 'nombre' }),
+          messageNode('ok', 'Hola {{userFirstName}}, sos {{userRole}}.'),
+          messageNode('no', 'No te pude identificar.'),
+        ],
+        edges: [edge('start', 'ident'), edge('ident', 'ok', 'recognized'), edge('ident', 'no', 'unrecognized')],
+        assign: [{ tenantId: identTenant.id, isStart: false }],
+      }).then(async (flow: any) => {
+        const ext = extNumber();
+        await t.prisma.extension.create({ data: { number: ext, name: 'solo nombre', tenantId: identTenant.id, flowId: flow.id } });
+        const before = fetchMock.requests.length;
+        const callId = uid();
+        expect(literals(await start(callId, ext))).toEqual(['Para identificarte, decime tu nombre y apellido.']);
+        const r = await turn({ callId, turnId: uid(), kind: 'user', text: 'ana peres', call: callInfo(ext) });
+        expect(literals(r)).toEqual(['Hola Ana, sos Empleado.']);
+        expect((await callOf(callId))!.conversation.userId).toBe(anaId);
+        expect(fetchMock.requests.length).toBe(before);
+      });
+    });
+
     it('BE-VOZ-29: InvGate sin configurar (C55): un nombre que no coincide pide de nuevo; a la segunda, no reconocido', async () => {
       await setSetting(t.prisma, 'INVGATE_API_URL', '');
       const callId = uid();

@@ -177,7 +177,9 @@ export const VoiceIdentifyNode = memo(({ data }: any) => {
       </div>
       <div className="p-2 text-sm text-gray-700">
         <div className="text-xs text-gray-500">
-          Pide {label} + nombre y apellido · InvGate ({data?.idField || 'employee_number'})
+          {data?.idLabel === 'nombre'
+            ? 'Pide nombre y apellido · usuarios de la empresa'
+            : `Pide ${label} + nombre y apellido · InvGate (${data?.idField || 'employee_number'})`}
         </div>
         <div className="mt-1 text-[10px] text-gray-400">
           {Number(data?.maxAttempts) > 0 ? data.maxAttempts : 2} intentos · Guarda: userName, userRole, userId

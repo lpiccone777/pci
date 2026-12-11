@@ -3681,7 +3681,9 @@ export class ConversationsService implements OnModuleInit {
    *
    * Sin InvGate configurado (`INVGATE_API_URL` vacía, el caso de desarrollo) rige C55: no se pide
    * documento ni legajo; se valida solo nombre y apellido, con la misma tolerancia, contra los
-   * usuarios de pci de la empresa de la llamada. Una sola coincidencia reconoce; ninguna o más de
+   * usuarios de pci de la empresa de la llamada. Lo mismo con `data.idLabel = 'nombre'` aunque
+   * InvGate esté configurado (pedido del usuario 2026-12-11: producción todavía no tiene los
+   * documentos cargados). Una sola coincidencia reconoce; ninguna o más de
    * una gastan el intento.
    */
   private async executeVoiceIdentifyNode(
@@ -3712,9 +3714,12 @@ export class ConversationsService implements OnModuleInit {
     // Primera llegada: pedir el documento (con InvGate) o directamente el nombre (C55).
     if (flowState.__awaiting !== node.id) {
       flowState.__awaiting = node.id;
-      if (!(await this.invgateService.isConfigured())) {
+      const nameOnly = data.idLabel === 'nombre';
+      if (nameOnly || !(await this.invgateService.isConfigured())) {
         this.logger.log(
-          `[${tenantId}] voice_identify '${node.id}': InvGate sin configurar → valida nombre y apellido contra los usuarios de la empresa (C55).`,
+          nameOnly
+            ? `[${tenantId}] voice_identify '${node.id}': el nodo pide solo nombre y apellido → valida contra los usuarios de la empresa.`
+            : `[${tenantId}] voice_identify '${node.id}': InvGate sin configurar → valida nombre y apellido contra los usuarios de la empresa (C55).`,
         );
         flowState.__identify = { step: 'name_only', attempts: 0 };
         return { responseText: askNameOnly, waitForInput: true, flowState };

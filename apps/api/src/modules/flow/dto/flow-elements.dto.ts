@@ -256,7 +256,10 @@ export class FlowNodeDataDto {
   @IsOptional()
   failText?: string;
 
-  /** Nodo `voice_identify`: qué se le pide a la persona, `documento` (default) o `legajo`. */
+  /**
+   * Nodo `voice_identify`: qué se le pide a la persona, `documento` (default) o `legajo`; `nombre` =
+   * solo nombre y apellido contra los usuarios de pci de la empresa, sin InvGate (como C55).
+   */
   @IsString()
   @IsOptional()
   idLabel?: string;
