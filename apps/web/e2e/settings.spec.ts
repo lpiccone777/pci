@@ -84,6 +84,7 @@ const GROUP_PATH: Record<string, string[]> = {
   'Mensajería: Voicebot (SIP entrante)': ['Mensajería', 'Voicebot', 'SIP entrante'],
   'Mensajería: Voicebot (SIP saliente)': ['Mensajería', 'Voicebot', 'SIP saliente'],
   'Mensajería: Voicebot (Llamadas salientes)': ['Mensajería', 'Voicebot', 'Llamadas salientes'],
+  'Mensajería: Voicebot (Monitoreo)': ['Mensajería', 'Voicebot', 'Monitoreo'],
   'Integración: InvGate': ['Integraciones'],
 };
 

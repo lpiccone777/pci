@@ -38,6 +38,7 @@ export const VOICEBOT_SETTING_GROUPS = [
   'Mensajería: Voicebot (SIP entrante)',
   'Mensajería: Voicebot (SIP saliente)',
   'Mensajería: Voicebot (Llamadas salientes)',
+  'Mensajería: Voicebot (Monitoreo)',
 ] as const;
 export type VoicebotSettingGroup = (typeof VOICEBOT_SETTING_GROUPS)[number];
 
@@ -59,6 +60,7 @@ export const VOICEBOT_SECTION_IDS: Record<VoicebotSettingGroup, string> = {
   'Mensajería: Voicebot (SIP entrante)': 'sip-entrante',
   'Mensajería: Voicebot (SIP saliente)': 'sip-saliente',
   'Mensajería: Voicebot (Llamadas salientes)': 'llamadas-salientes',
+  'Mensajería: Voicebot (Monitoreo)': 'monitoreo',
 };
 
 const ENABLED_BY = 'VOICEBOT_ENABLED';
@@ -1391,6 +1393,38 @@ export const VOICEBOT_SETTINGS: SettingDefinition[] = [
     max: 300000,
     description: 'Desde que termina el audio. Si vence, el dígito viaja como null.',
   }),
+
+  // --- Monitoreo del servidor --- No viajan al voicebot ni al stt (sin envNames, no suben la
+  // versión): las lee de la base el monitoreo del VPS (voicebot `deploy/monitor/monitor-vps.sh`),
+  // que guarda una copia por si la base no responde. Sin interruptor: el monitoreo corre aunque el
+  // voicebot esté apagado.
+  {
+    key: 'VOICEBOT_MONITOR_MAIL',
+    type: 'string',
+    group: 'Mensajería: Voicebot (Monitoreo)',
+    label: 'Avisar a (emails)',
+    defaultValue: '',
+    placeholder: 'soporte@ejemplo.com, otro@ejemplo.com',
+    description:
+      'A quién manda un mail el monitoreo del servidor cuando algo falla y cuando vuelve (pci, ' +
+      'RAGstudio, n8n, voicebot, stt, Asterisk, disco, contenedores). Separados por coma. Vacío = ' +
+      'sin mails: los cambios quedan solo en el log del servidor. Se toma en la próxima vuelta (cada 5 min).',
+    pattern: {
+      regex: /^\s*([^\s@,]+@[^\s@,]+\.[^\s@,]+\s*(,\s*[^\s@,]+@[^\s@,]+\.[^\s@,]+\s*)*)?$/,
+      message: 'Emails separados por coma (ej.: a@ejemplo.com, b@ejemplo.com).',
+    },
+  },
+  {
+    key: 'VOICEBOT_MONITOR_DISK_MAX',
+    type: 'number',
+    group: 'Mensajería: Voicebot (Monitoreo)',
+    label: 'Aviso de disco (%)',
+    defaultValue: '85',
+    min: 50,
+    max: 99,
+    integer: true,
+    description: 'El monitoreo avisa cuando el disco del servidor pasa este porcentaje de uso.',
+  },
 ];
 
 /** `STT_SINK` del stt, derivado de la entrada del voicebot [C39]. */

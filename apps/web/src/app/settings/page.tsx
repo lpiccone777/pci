@@ -201,6 +201,7 @@ const GROUP_HIERARCHY: HierarchyNode[] = [
             notice: OUTBOUND_IN_USE_NOTICE,
           },
           { key: 'internos', label: 'Internos', group: VOICEBOT_EXTENSIONS_GROUP },
+          { key: 'monitoreo', label: 'Monitoreo', group: 'Mensajería: Voicebot (Monitoreo)' },
         ],
       },
     ],

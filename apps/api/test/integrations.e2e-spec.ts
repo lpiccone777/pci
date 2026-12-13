@@ -331,9 +331,15 @@ describe('Integración voicebot/stt: configuración servida por pci (BE-INT-*)',
         s.group.startsWith('Mensajería: Voicebot'),
       );
       // La UI arma la habilitación condicional con `enabledBy`: todo depende del interruptor
-      // salvo el interruptor mismo y los tokens.
+      // salvo el interruptor mismo, los tokens y el monitoreo del servidor (corre igual).
       const ungated = voicebot.filter((s) => !s.enabledBy).map((s) => s.key).sort();
-      expect(ungated).toEqual(['STT_SERVICE_TOKEN', 'VOICEBOT_ENABLED', 'VOICEBOT_SERVICE_TOKEN']);
+      expect(ungated).toEqual([
+        'STT_SERVICE_TOKEN',
+        'VOICEBOT_ENABLED',
+        'VOICEBOT_MONITOR_DISK_MAX',
+        'VOICEBOT_MONITOR_MAIL',
+        'VOICEBOT_SERVICE_TOKEN',
+      ]);
     });
   });
 
