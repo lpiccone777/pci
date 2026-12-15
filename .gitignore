@@ -3,6 +3,8 @@ dist/
 # Build aislado de la API para los tests e2e (ver apps/web/e2e/support/ephemeral-stack.ts)
 dist-e2e/
 .next/
+# Build aislado del front para los tests e2e (NEXT_DIST_DIR en ephemeral-stack.ts)
+.next-e2e/
 .turbo/
 coverage/
 
@@ -18,6 +20,8 @@ Thumbs.db
 
 # MCP / herramientas locales
 .playwright-mcp/
+# Config local de Claude Code (permisos de la máquina)
+.claude/settings.local.json
 
 # Playwright
 playwright-report/
