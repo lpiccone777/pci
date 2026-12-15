@@ -900,6 +900,17 @@ interno, y el nodo avisa al que llama y le cuenta al agente quién llama y qué 
 - [ ] Prueba en vivo: el 950 es la línea de Anura, no un interno. Se prueba con un celular como
   número externo; hay que pedir un interno real para probar `refer`.
 
+## C75 — ElevenLabs Scribe como motor del stt ✅ (contrato 1.36, 2026-12-15)
+
+- [x] `STT_ENGINE` suma `elevenlabs`; claves `STT_ELEVENLABS_MODEL` (`scribe_v3`|`scribe_v2`),
+  `STT_ELEVENLABS_KEYTERMS` y `STT_ELEVENLABS_URL`, visibles solo con ese motor. Las de MiniMax
+  (`STT_MINIMAX_*`) pasan a verse solo con `minimax`.
+- [x] La key es una sola: `VOICEBOT_ELEVENLABS_API_KEY` (sub-pestaña TTS) viaja al stt como
+  `STT_ELEVENLABS_API_KEY` y reinicia el stt al cambiar. Visible y obligatoria si el TTS **o** el
+  stt usan `elevenlabs`: `visibleWhen`/`requiredWhen` aceptan una lista de condiciones (OR).
+- [x] Tests: `settings.required-when.spec.ts` (C75).
+- [ ] Prueba en vivo (el stt no está publicado en el VPS, a pedido del usuario).
+
 ## Necesito de otros
 
 - **voicebot-73 (H5):** respondió el 2026-10-25 (su plan, "Plan de H5", 586c0e4). Lo que cambia

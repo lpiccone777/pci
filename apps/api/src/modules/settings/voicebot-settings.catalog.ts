@@ -146,6 +146,13 @@ const ONLY_MINIMAX_TTS = { key: VOICE_TTS_PROVIDER_KEY, values: ['minimax'] };
 const ONLY_PIPER_TTS = { key: VOICE_TTS_PROVIDER_KEY, values: ['piper'] };
 const ONLY_ELEVENLABS_TTS = { key: VOICE_TTS_PROVIDER_KEY, values: ['elevenlabs'] };
 
+/** Motores del stt [C75]. */
+export const STT_ENGINES = ['whisper', 'minimax', 'elevenlabs'] as const;
+const ONLY_ELEVENLABS_STT = { key: 'STT_ENGINE', values: ['elevenlabs'] };
+const ONLY_MINIMAX_STT = { key: 'STT_ENGINE', values: ['minimax'] };
+/** La key de ElevenLabs es una sola para el TTS y el stt [C74, C75]. */
+const ELEVENLABS_TTS_OR_STT = [ONLY_ELEVENLABS_TTS, ONLY_ELEVENLABS_STT];
+
 /**
  * De dónde salen la key y la base URL del LLM de voz según el proveedor [C53]: las que pci ya
  * tiene de ese proveedor (un solo valor por dato, como `STT_SINK` [C39]). Minimax usa las de voz
@@ -579,8 +586,11 @@ export const VOICEBOT_SETTINGS: SettingDefinition[] = [
     type: 'enum',
     label: 'Motor',
     defaultValue: 'whisper',
-    allowedValues: ['whisper', 'minimax'],
-    description: 'minimax es en la nube y solo para benchmark.',
+    allowedValues: [...STT_ENGINES],
+    description:
+      'whisper: local. minimax: en la nube, solo para benchmark. elevenlabs: Scribe de ElevenLabs, ' +
+      'en la nube; usa la API key de ElevenLabs del TTS (necesita el permiso Speech to Text). Para ' +
+      'pasar a elevenlabs, cargá y guardá primero esa key.',
   }),
   stt({
     key: 'STT_MINIMAX_API_KEY',
@@ -588,6 +598,7 @@ export const VOICEBOT_SETTINGS: SettingDefinition[] = [
     label: 'API key de MiniMax (STT)',
     defaultValue: '',
     secret: true,
+    visibleWhen: ONLY_MINIMAX_STT,
     description: 'Solo con el motor minimax. Se guarda cifrada.',
   }),
   stt({
@@ -595,7 +606,34 @@ export const VOICEBOT_SETTINGS: SettingDefinition[] = [
     type: 'string',
     label: 'URL de MiniMax (STT)',
     defaultValue: 'https://api.minimax.io/v1/speech_to_text',
+    visibleWhen: ONLY_MINIMAX_STT,
     description: 'Solo con el motor minimax.',
+  }),
+  // [C75] ElevenLabs Scribe. La key es VOICEBOT_ELEVENLABS_API_KEY (la del TTS, sub-pestaña TTS).
+  stt({
+    key: 'STT_ELEVENLABS_MODEL',
+    type: 'enum',
+    label: 'Modelo de ElevenLabs (STT)',
+    defaultValue: 'scribe_v3',
+    allowedValues: ['scribe_v3', 'scribe_v2'],
+    visibleWhen: ONLY_ELEVENLABS_STT,
+    description: 'Solo con el motor elevenlabs.',
+  }),
+  stt({
+    key: 'STT_ELEVENLABS_KEYTERMS',
+    type: 'boolean',
+    label: 'Mandar las palabras clave a ElevenLabs',
+    defaultValue: 'false',
+    visibleWhen: ONLY_ELEVENLABS_STT,
+    description: 'Manda STT_HOTWORDS como keyterms; ElevenLabs cobra 20 % más.',
+  }),
+  stt({
+    key: 'STT_ELEVENLABS_URL',
+    type: 'string',
+    label: 'URL de ElevenLabs (STT)',
+    defaultValue: '',
+    visibleWhen: ONLY_ELEVENLABS_STT,
+    description: 'Vacío = la API oficial. Solo con el motor elevenlabs.',
   }),
 
   // --- TTS --- (key y URL compartidas con el LLM de voz; independientes del chat [DA13])
@@ -752,18 +790,22 @@ export const VOICEBOT_SETTINGS: SettingDefinition[] = [
     description: 'noise_w de Piper: más alto = duración de los sonidos más variable.',
   }),
   // [C74] ElevenLabs: key y voz obligatorias solo con ese proveedor.
-  voicebot('ELEVENLABS_API_KEY', {
+  // [C75] La misma key la usa el stt con el motor elevenlabs (le llega como STT_ELEVENLABS_API_KEY).
+  gated({
     key: 'VOICEBOT_ELEVENLABS_API_KEY',
     type: 'string',
     group: 'Mensajería: Voicebot (TTS)',
     label: 'API key de ElevenLabs',
     defaultValue: '',
     secret: true,
-    visibleWhen: ONLY_ELEVENLABS_TTS,
-    requiredWhen: ONLY_ELEVENLABS_TTS,
+    envNames: { voicebot: 'ELEVENLABS_API_KEY', stt: 'STT_ELEVENLABS_API_KEY' },
+    restartsStt: true,
+    visibleWhen: ELEVENLABS_TTS_OR_STT,
+    requiredWhen: ELEVENLABS_TTS_OR_STT,
     description:
-      'Con permiso de Text to Speech alcanza. Se guarda cifrada. Obligatoria con ElevenLabs. Las ' +
-      'voces de la biblioteca de ElevenLabs piden un plan pago para usarse por API.',
+      'La usan el TTS y el stt (motor elevenlabs). Necesita el permiso Text to Speech para el TTS y ' +
+      'Speech to Text para el stt. Se guarda cifrada. Obligatoria si alguno de los dos usa ' +
+      'ElevenLabs. Las voces de la biblioteca de ElevenLabs piden un plan pago para usarse por API.',
   }),
   voicebot('ELEVENLABS_VOICE_ID', {
     key: 'VOICEBOT_ELEVENLABS_VOICE_ID',

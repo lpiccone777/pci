@@ -130,15 +130,28 @@ export interface SettingDefinition {
    * Solo se muestra cuando otra clave vale uno de `values` (p. ej. los campos de Piper con
    * `VOICEBOT_TTS_PROVIDER=piper`, C66). La UI mira el borrador de esa clave, así los campos
    * aparecen apenas se elige la opción y se pueden cargar antes de guardarla. Es solo de
-   * presentación: el backend guarda y sirve la clave igual.
+   * presentación: el backend guarda y sirve la clave igual. Una lista = basta que se cumpla una
+   * (C75: la key de ElevenLabs se ve si el TTS **o** el stt usan elevenlabs).
    */
-  visibleWhen?: { key: string; values: string[] };
+  visibleWhen?: SettingCondition | SettingCondition[];
   /**
    * No puede quedar vacía mientras otra clave valga uno de `values` (`VOICEBOT_PIPER_URL` con
    * `VOICEBOT_TTS_PROVIDER=piper`, C66). `SettingsService` lo valida en las dos direcciones:
-   * al vaciar esta clave y al cambiar la otra a uno de esos valores.
+   * al vaciar esta clave y al cambiar la otra a uno de esos valores. Una lista = obligatoria si
+   * se cumple cualquiera (C75).
    */
-  requiredWhen?: { key: string; values: string[] };
+  requiredWhen?: SettingCondition | SettingCondition[];
+}
+
+/** "La clave `key` vale uno de `values`" (`visibleWhen`/`requiredWhen`). */
+export interface SettingCondition {
+  key: string;
+  values: string[];
+}
+
+/** Las condiciones de un `visibleWhen`/`requiredWhen` como lista (vacía si no hay). */
+export function settingConditions(c: SettingCondition | SettingCondition[] | undefined): SettingCondition[] {
+  return c === undefined ? [] : Array.isArray(c) ? c : [c];
 }
 
 /** Servicios externos que leen su configuración de pci (contrato de integración §3.1/§3.2). */

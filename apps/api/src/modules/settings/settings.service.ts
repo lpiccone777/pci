@@ -13,6 +13,7 @@ import {
   SettingDefinition,
   findSettingDefinition,
   validateSettingValue,
+  settingConditions,
 } from './settings.catalog';
 
 export interface ResolvedSetting {
@@ -34,9 +35,9 @@ export interface ResolvedSetting {
   reconnects?: boolean;
   restartsStt?: boolean;
   enabledBy?: string;
-  visibleWhen?: { key: string; values: string[] };
+  visibleWhen?: SettingDefinition['visibleWhen'];
   options?: SettingDefinition['options'];
-  requiredWhen?: { key: string; values: string[] };
+  requiredWhen?: SettingDefinition['requiredWhen'];
   /**
    * Valor efectivo. En claves `secret` esto es un enmascarado (`sk-•••••abcd`),
    * nunca el valor real: los secrets son de solo escritura.
@@ -184,17 +185,20 @@ export class SettingsService {
     const effective = async (key: string) => (await this.findOne(key)).value?.trim() ?? '';
     const normalized = def.type === 'enum' ? value.toLowerCase() : value;
 
-    if (def.requiredWhen && normalized.trim() === '') {
-      const cond = await effective(def.requiredWhen.key);
-      if (def.requiredWhen.values.includes(cond)) {
-        throw new BadRequestException(
-          `${def.key} no puede quedar vacía mientras ${def.requiredWhen.key} sea '${cond}'`,
-        );
+    if (normalized.trim() === '') {
+      for (const cond of settingConditions(def.requiredWhen)) {
+        const current = await effective(cond.key);
+        if (cond.values.includes(current)) {
+          throw new BadRequestException(`${def.key} no puede quedar vacía mientras ${cond.key} sea '${current}'`);
+        }
       }
     }
 
     for (const dep of SETTINGS_CATALOG) {
-      if (dep.requiredWhen?.key !== def.key || !dep.requiredWhen.values.includes(normalized)) continue;
+      const needs = settingConditions(dep.requiredWhen).some(
+        (cond) => cond.key === def.key && cond.values.includes(normalized),
+      );
+      if (!needs) continue;
       if ((await effective(dep.key)) === '') {
         throw new BadRequestException(
           `Para poner ${def.key} en '${normalized}' primero cargá y guardá ${dep.key}`,

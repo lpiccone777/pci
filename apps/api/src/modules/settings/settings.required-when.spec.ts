@@ -21,7 +21,13 @@ function makeService(db: Record<string, string>, env: Record<string, string> = {
     },
   };
   const config = { get: (k: string) => env[k] };
-  const cipher = { isConfigured: true, isEncrypted: () => false };
+  const cipher = {
+    isConfigured: true,
+    isEncrypted: () => false,
+    encrypt: (v: string) => v,
+    decrypt: (v: string) => v,
+    mask: (v: string) => (v ? '••••••••' : ''),
+  };
   const integrations = { onSettingChanged: jest.fn() };
   return new SettingsService(prisma as any, config as any, cipher as any, integrations as any);
 }
@@ -68,5 +74,29 @@ describe('SettingsService requiredWhen (C66, Piper)', () => {
       value: 'es_MX-ald-medium',
     });
     await expect(svc.upsert('VOICEBOT_PIPER_VOICE', 'es_mx-ald-medium')).rejects.toThrow(/uno de/);
+  });
+});
+
+describe('SettingsService requiredWhen con varias condiciones (C75, key de ElevenLabs)', () => {
+  it('rechaza pasar el stt a elevenlabs sin la key de ElevenLabs', async () => {
+    const svc = makeService({});
+    await expect(svc.upsert('STT_ENGINE', 'elevenlabs')).rejects.toThrow(/VOICEBOT_ELEVENLABS_API_KEY/);
+  });
+
+  it('acepta elevenlabs en el stt con la key del TTS ya cargada', async () => {
+    const svc = makeService({ VOICEBOT_ELEVENLABS_API_KEY: 'xi-key' });
+    await expect(svc.upsert('STT_ENGINE', 'elevenlabs')).resolves.toMatchObject({ value: 'elevenlabs' });
+  });
+
+  it('la key no puede vaciarse si la usa el stt aunque el TTS sea minimax, ni si la usa el TTS', async () => {
+    const stt = makeService({ STT_ENGINE: 'elevenlabs', VOICEBOT_ELEVENLABS_API_KEY: 'xi-key' });
+    await expect(stt.remove('VOICEBOT_ELEVENLABS_API_KEY')).rejects.toThrow(/STT_ENGINE/);
+    const tts = makeService({ VOICEBOT_TTS_PROVIDER: 'elevenlabs', VOICEBOT_ELEVENLABS_API_KEY: 'xi-key' });
+    await expect(tts.remove('VOICEBOT_ELEVENLABS_API_KEY')).rejects.toThrow(/VOICEBOT_TTS_PROVIDER/);
+  });
+
+  it('sin ElevenLabs en ningún lado, la key se puede vaciar', async () => {
+    const svc = makeService({ VOICEBOT_ELEVENLABS_API_KEY: 'xi-key' });
+    await expect(svc.remove('VOICEBOT_ELEVENLABS_API_KEY')).resolves.toBeDefined();
   });
 });

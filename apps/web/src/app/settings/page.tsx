@@ -6,6 +6,12 @@ import { useAuth } from '@/hooks/use-auth';
 import { VoicebotExtensions } from './voicebot-extensions';
 import { VoicebotCommands } from './voicebot-commands';
 
+/** "La clave `key` vale uno de `values`" (`visibleWhen`). */
+interface VisibleCondition {
+  key: string;
+  values: string[];
+}
+
 interface Setting {
   key: string;
   type: 'number' | 'string' | 'boolean' | 'enum';
@@ -34,8 +40,11 @@ interface Setting {
   restartsStt?: boolean;
   /** Clave boolean que habilita esta: con esa en false, la clave se muestra deshabilitada. */
   enabledBy?: string;
-  /** Solo se muestra si otra clave vale uno de estos valores (C66: campos de Piper o de MiniMax). */
-  visibleWhen?: { key: string; values: string[] };
+  /**
+   * Solo se muestra si otra clave vale uno de estos valores (C66: campos de Piper o de MiniMax).
+   * Una lista = alcanza con que se cumpla una (C75: key de ElevenLabs con el TTS o el stt).
+   */
+  visibleWhen?: VisibleCondition | VisibleCondition[];
   value: string;
   isSet?: boolean;
   source: 'db' | 'env' | 'default';
@@ -530,8 +539,11 @@ export default function SettingsPage() {
    */
   function isSettingVisible(s: Setting): boolean {
     if (!s.visibleWhen) return true;
-    const cond = drafts[s.visibleWhen.key] ?? settings.find((x) => x.key === s.visibleWhen!.key)?.value ?? '';
-    return s.visibleWhen.values.includes(cond.toLowerCase());
+    const conds = Array.isArray(s.visibleWhen) ? s.visibleWhen : [s.visibleWhen];
+    return conds.some((c) => {
+      const current = drafts[c.key] ?? settings.find((x) => x.key === c.key)?.value ?? '';
+      return c.values.includes(current.toLowerCase());
+    });
   }
 
   /** Una hoja está deshabilitada si todas sus claves lo están; una rama, si todas sus hojas. */
