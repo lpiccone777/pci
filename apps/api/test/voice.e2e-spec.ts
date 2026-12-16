@@ -540,7 +540,11 @@ describe('Canal de voz: voice.events y voice.turn (BE-VOZ-*)', () => {
       { id: 4200, name: 'Ana', lastname: 'Duplicada', email: 'd1@e2e.test', employee_number: '40111222', doc: null },
       { id: 4201, name: 'Ana', lastname: 'Duplicada', email: 'd2@e2e.test', employee_number: '40.111.222', doc: null },
       { id: 4300, name: 'Baja', lastname: 'Deshabilitada', email: 'baja@e2e.test', employee_number: '50111222', doc: null, is_disabled: true },
+      // En pci figura con otro nombre: el nombre se valida contra InvGate, no contra pci.
+      { id: 4400, name: 'Martín', lastname: 'Viejo', email: 'martin@e2e.test', employee_number: '60111222', doc: null },
     ];
+    /** Una instancia de InvGate que no responde (el mock contesta 404 a cualquier otra URL). */
+    const INVGATE_DOWN = 'https://invgate-caida.voz.e2e.test';
     let anaId: string;
 
     beforeAll(async () => {
@@ -748,6 +752,78 @@ describe('Canal de voz: voice.events y voice.turn (BE-VOZ-*)', () => {
       ]);
       expect(literals(await sayTo(callId, 'Pedro Ruiz'))).toEqual(['No te pude identificar.', '¿Te ayudo igual?']);
       expect((await callOf(callId))!.conversation.userId).toBeNull();
+    });
+
+    it('BE-VOZ-47: el nombre se valida contra InvGate: el de pci no alcanza', async () => {
+      const role = await t.prisma.role.findFirstOrThrow({ where: { tenantId: identTenant.id, name: 'Empleado' } });
+      const martin = await createUser(t.prisma, {
+        email: uniqueEmail('martin'),
+        firstName: 'Roberto',
+        lastName: 'Nuevo',
+        invgateUserId: '4400',
+        memberships: [{ tenantId: identTenant.id, roleId: role.id }],
+      });
+      const callId = uid();
+      await start(callId, identExt);
+      expect(literals(await sayTo(callId, '60.111.222'))).toEqual(['Gracias. Ahora decime tu nombre y apellido.']);
+      expect(literals(await sayTo(callId, 'Roberto Nuevo'))).toEqual([
+        'No te encontré con ese nombre. Decime de nuevo tu nombre y apellido, por favor.',
+      ]);
+      expect(literals(await sayTo(callId, 'Martín Viejo'))).toEqual(['Hola Roberto, sos Empleado.', '¿En qué te ayudo?']);
+      expect((await callOf(callId))!.conversation.userId).toBe(martin.id);
+    });
+
+    it('BE-VOZ-48: InvGate caído al buscar el número → pasa a nombre y apellido sin gastar el intento', async () => {
+      await setSetting(t.prisma, 'INVGATE_API_URL', INVGATE_DOWN);
+      const callId = uid();
+      expect(literals(await start(callId, identExt))).toEqual(['Para identificarte, decime tu número de legajo.']);
+      expect(literals(await sayTo(callId, '32456789'))).toEqual([
+        'No pude verificar ese número. Para identificarte, decime tu nombre y apellido.',
+      ]);
+      // Quedan los dos intentos: el primer nombre que no coincide repregunta.
+      expect(literals(await sayTo(callId, 'Juan Gómez'))).toEqual([
+        'No te encontré con ese nombre. Decime de nuevo tu nombre y apellido, por favor.',
+      ]);
+      expect(literals(await sayTo(callId, 'ana peres'))).toEqual(['Hola Ana, sos Empleado.', '¿En qué te ayudo?']);
+      expect((await callOf(callId))!.conversation.userId).toBe(anaId);
+    });
+
+    it('BE-VOZ-49: por nombre, "Juan Pérez" no queda tapado por "Juan Carlos Pérez"; el texto de reintento es configurable', async () => {
+      await setSetting(t.prisma, 'INVGATE_API_URL', '');
+      const tenant = await createTenant(t.prisma, { slug: uniqueSlug('voz-ident-homonimos') });
+      const role = await createRole(t.prisma, { tenantId: tenant.id, name: 'Empleado' });
+      const juan = await createUser(t.prisma, {
+        email: uniqueEmail('juan'),
+        firstName: 'Juan',
+        lastName: 'Pérez',
+        memberships: [{ tenantId: tenant.id, roleId: role.id }],
+      });
+      await createUser(t.prisma, {
+        email: uniqueEmail('juan-carlos'),
+        firstName: 'Juan Carlos',
+        lastName: 'Pérez',
+        memberships: [{ tenantId: tenant.id, roleId: role.id }],
+      });
+      await createFlow(t.prisma, {
+        name: 'identificación homónimos',
+        channel: 'voice',
+        nodes: [
+          startNode('start', { noGreeting: true }),
+          node('ident', 'voice_identify', { idLabel: 'nombre', text: '¿Quién habla?', nameRetryText: 'No te ubico, repetilo.' }),
+          messageNode('ok', 'Hola {{userName}}.'),
+          messageNode('no', 'No te pude identificar.'),
+        ],
+        edges: [edge('start', 'ident'), edge('ident', 'ok', 'recognized'), edge('ident', 'no', 'unrecognized')],
+        assign: [{ tenantId: tenant.id, isStart: true }],
+      });
+      const ext = extNumber();
+      await t.prisma.extension.create({ data: { number: ext, name: 'homónimos', tenantId: tenant.id } });
+      const callId = uid();
+      const say = (text: string) => turn({ callId, turnId: uid(), kind: 'user', text, call: callInfo(ext) });
+      expect(literals(await start(callId, ext))).toEqual(['¿Quién habla?']);
+      expect(literals(await say('Pedro Ruiz'))).toEqual(['No te ubico, repetilo.']);
+      expect(literals(await say('Juan Pérez'))).toEqual(['Hola Juan Pérez.']);
+      expect((await callOf(callId))!.conversation.userId).toBe(juan.id);
     });
   });
 

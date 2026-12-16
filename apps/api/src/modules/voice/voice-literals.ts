@@ -16,6 +16,8 @@ export const VOICE_TEXTS = {
   identifyAskName: 'Gracias. Ahora decime tu nombre y apellido.',
   identifyAskNameOnly: 'Para identificarte, decime tu nombre y apellido.',
   identifyRetryNameOnly: 'No te encontré con ese nombre. Decime de nuevo tu nombre y apellido, por favor.',
+  /** InvGate no respondió al buscar el número: se valida por nombre contra los usuarios de la empresa. */
+  identifyFallbackName: 'No pude verificar ese número. Para identificarte, decime tu nombre y apellido.',
 } as const;
 
 /** Contenido del mensaje del bot cuando respondió el LLM de voz: se reemplaza por lo oído. */
@@ -109,12 +111,19 @@ export function collectVoiceLiterals(flows: FlowGraph[]): string[] {
           break;
         }
         case 'voice_identify': {
+          // Mismos textos que `executeVoiceIdentifyNode`, según el modo del nodo.
+          add(data.nameRetryText?.trim() || VOICE_TEXTS.identifyRetryNameOnly);
+          if (data.idLabel === 'nombre') {
+            add(data.text?.trim() || data.namePrompt?.trim() || VOICE_TEXTS.identifyAskNameOnly);
+            break;
+          }
           const label = data.idLabel === 'legajo' ? 'legajo' : 'documento';
           add(data.text?.trim() || identifyAskDocument(label));
           add(data.namePrompt?.trim() || VOICE_TEXTS.identifyAskName);
-          add(data.namePrompt?.trim() || VOICE_TEXTS.identifyAskNameOnly);
           add(data.retryText?.trim() || identifyRetryDocument(label));
-          add(VOICE_TEXTS.identifyRetryNameOnly);
+          // Sin InvGate o con InvGate caído pasa a pedir solo el nombre.
+          add(VOICE_TEXTS.identifyAskNameOnly);
+          add(VOICE_TEXTS.identifyFallbackName);
           break;
         }
         case 'ticket_create':

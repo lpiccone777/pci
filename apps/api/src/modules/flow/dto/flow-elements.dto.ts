@@ -269,7 +269,7 @@ export class FlowNodeDataDto {
   @IsOptional()
   idField?: string;
 
-  /** Nodo `voice_identify`: pregunta por nombre y apellido (vacío = la por defecto). */
+  /** Nodo `voice_identify`: pregunta por nombre y apellido después del número (vacío = la por defecto). */
   @IsString()
   @IsOptional()
   namePrompt?: string;
@@ -278,6 +278,11 @@ export class FlowNodeDataDto {
   @IsString()
   @IsOptional()
   retryText?: string;
+
+  /** Nodo `voice_identify`: qué dice cuando el nombre no coincide y lo vuelve a pedir. */
+  @IsString()
+  @IsOptional()
+  nameRetryText?: string;
 
   /**
    * LEGACY, IGNORADO por el motor (2026-08-28): `llm_query` en modo extracción sale

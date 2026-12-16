@@ -415,6 +415,22 @@ imprimiendo solo campos y tipos:
     un solo contador para los dos pasos.
   - El nombre vale si coincide con el de InvGate o con el de pci.
   - Tests: BE-VOZ-20..22 adaptados, BE-VOZ-41..43 nuevos.
+- [x] **Validación contra InvGate (usuario, 2026-12-16, contrato C76):**
+  - Documento/legajo **y** nombre se validan contra InvGate; pci solo aporta el cruce por
+    `invgateUserId`. Ya no vale el nombre cargado en pci. Sin usuario vinculado → no reconocido.
+  - InvGate caído al buscar el número → sin gastar el intento, avisa y valida por nombre y apellido
+    contra los usuarios de la empresa (como C55).
+  - Por nombre gana la única persona con mejor puntaje (`pickByName`): "Juan Pérez" ya no queda
+    tapado por "Juan Carlos Pérez"; un empate no identifica a nadie.
+  - Legajo corto dicho en una frase ("mi legajo es 4521") → `4521`. Las partículas del apellido
+    ("de la") no se exigen.
+  - Nombres por cómo suenan (`phoneticKey`, español rioplatense): "Christian" = "Cristian",
+    "Ximena" = "Gimena" = "Jimena", "Guillermo" = "Guiyermo", "Cecilia" = "Sesilia", v = b,
+    z = s, h muda. Se aplica a los dos lados antes de Levenshtein.
+  - Editor: en modo `nombre` la primera pregunta es `text` (lee `namePrompt` si ya estaba cargado) y
+    se ocultan los campos del número; nuevo `nameRetryText` para el reintento del nombre.
+  - Tests: unitarios de `voice-identify.util` y BE-VOZ-47..49. Los e2e no se pudieron correr el
+    2026-12-16: el Postgres de pruebas rechaza crear la base descartable (collation de `template1`).
 
 ### H4d — LLM de voz por proveedor [DA10, C53] ✅
 

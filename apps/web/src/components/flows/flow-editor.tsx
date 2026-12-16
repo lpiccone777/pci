@@ -1929,50 +1929,74 @@ function NodeProperties({
               <option value="legajo">Número de legajo</option>
               <option value="nombre">Solo nombre y apellido (sin documento)</option>
             </select>
-            {data.idLabel === 'nombre' && (
-              <p className="text-xs text-gray-500 mt-1">
-                No consulta InvGate: valida nombre y apellido contra los usuarios de la empresa. El campo de InvGate y la
-                pregunta por el número no se usan.
-              </p>
-            )}
+            <p className="text-xs text-gray-500 mt-1">
+              {data.idLabel === 'nombre'
+                ? 'No consulta InvGate: valida nombre y apellido contra los usuarios de la empresa.'
+                : 'Valida el número y el nombre contra InvGate, y reconoce solo si esa persona está vinculada a un usuario de la empresa. Si InvGate no responde, pasa a validar solo nombre y apellido.'}
+            </p>
           </div>
+          {data.idLabel === 'nombre' ? (
+            <div>
+              <label className="block text-sm font-medium mb-1">Pregunta por nombre y apellido</label>
+              <textarea
+                value={data.text || data.namePrompt || ''}
+                onChange={(e) => onUpdate('text', e.target.value)}
+                placeholder="Para identificarte, decime tu nombre y apellido."
+                className="w-full border rounded p-2 text-sm"
+                rows={2}
+              />
+            </div>
+          ) : (
+            <>
+              <div>
+                <label className="block text-sm font-medium mb-1">Campo de InvGate</label>
+                <select
+                  value={data.idField || 'employee_number'}
+                  onChange={(e) => onUpdate('idField', e.target.value)}
+                  className="w-full border rounded p-2 text-sm"
+                >
+                  <option value="employee_number">employee_number (número de empleado)</option>
+                  <option value="doc">doc</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-sm font-medium mb-1">Pregunta por el número</label>
+                <textarea
+                  value={data.text || ''}
+                  onChange={(e) => onUpdate('text', e.target.value)}
+                  placeholder={`Para identificarte, decime tu número de ${data.idLabel === 'legajo' ? 'legajo' : 'documento'}.`}
+                  className="w-full border rounded p-2 text-sm"
+                  rows={2}
+                />
+              </div>
+              <div>
+                <label className="block text-sm font-medium mb-1">Pregunta por nombre y apellido (después del número)</label>
+                <textarea
+                  value={data.namePrompt || ''}
+                  onChange={(e) => onUpdate('namePrompt', e.target.value)}
+                  placeholder="Gracias. Ahora decime tu nombre y apellido."
+                  className="w-full border rounded p-2 text-sm"
+                  rows={2}
+                />
+              </div>
+              <div>
+                <label className="block text-sm font-medium mb-1">Si el número no aparece</label>
+                <textarea
+                  value={data.retryText || ''}
+                  onChange={(e) => onUpdate('retryText', e.target.value)}
+                  placeholder={`No pude encontrarte con esos datos. Probemos de nuevo: decime tu número de ${data.idLabel === 'legajo' ? 'legajo' : 'documento'}.`}
+                  className="w-full border rounded p-2 text-sm"
+                  rows={2}
+                />
+              </div>
+            </>
+          )}
           <div>
-            <label className="block text-sm font-medium mb-1">Campo de InvGate</label>
-            <select
-              value={data.idField || 'employee_number'}
-              onChange={(e) => onUpdate('idField', e.target.value)}
-              className="w-full border rounded p-2 text-sm"
-            >
-              <option value="employee_number">employee_number (número de empleado)</option>
-              <option value="doc">doc</option>
-            </select>
-          </div>
-          <div>
-            <label className="block text-sm font-medium mb-1">Pregunta por el número</label>
+            <label className="block text-sm font-medium mb-1">Si el nombre no coincide</label>
             <textarea
-              value={data.text || ''}
-              onChange={(e) => onUpdate('text', e.target.value)}
-              placeholder={`Para identificarte, decime tu número de ${data.idLabel === 'legajo' ? 'legajo' : 'documento'}.`}
-              className="w-full border rounded p-2 text-sm"
-              rows={2}
-            />
-          </div>
-          <div>
-            <label className="block text-sm font-medium mb-1">Pregunta por nombre y apellido</label>
-            <textarea
-              value={data.namePrompt || ''}
-              onChange={(e) => onUpdate('namePrompt', e.target.value)}
-              placeholder="Gracias. Ahora decime tu nombre y apellido."
-              className="w-full border rounded p-2 text-sm"
-              rows={2}
-            />
-          </div>
-          <div>
-            <label className="block text-sm font-medium mb-1">Si no coincide</label>
-            <textarea
-              value={data.retryText || ''}
-              onChange={(e) => onUpdate('retryText', e.target.value)}
-              placeholder="No pude encontrarte con esos datos. Probemos de nuevo: decime tu número de documento."
+              value={data.nameRetryText || ''}
+              onChange={(e) => onUpdate('nameRetryText', e.target.value)}
+              placeholder="No te encontré con ese nombre. Decime de nuevo tu nombre y apellido, por favor."
               className="w-full border rounded p-2 text-sm"
               rows={2}
             />

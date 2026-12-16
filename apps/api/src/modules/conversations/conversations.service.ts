@@ -25,7 +25,7 @@ import {
   VOICEBOT_FREE_CHAT_PROMPT_DEFAULT,
 } from '../settings/voicebot-settings.catalog';
 import { FlowChannel, VOICE_UNSUPPORTED_NODES } from '../flow/flow-channel';
-import { nameMatches, normalizeDocument } from '../voice/voice-identify.util';
+import { nameMatches, normalizeDocument, pickByName } from '../voice/voice-identify.util';
 import { isVoiceCourtesy, matchMenuOption } from '../voice/voice-menu.util';
 import {
   DELEGATED_PLACEHOLDER,
@@ -3672,19 +3672,25 @@ export class ConversationsService implements OnModuleInit {
    * 2. con la persona encontrada, busca el `User` de pci con ese `invgateUserId` y membresía en la
    *    empresa del interno (no por email: la misma persona puede tener emails distintos en cada
    *    sistema);
-   * 3. pide nombre y apellido y los compara de forma aproximada con los de InvGate (o los de pci).
-   *    Si no coinciden, vuelve a pedir el nombre.
+   * 3. pide nombre y apellido y los compara de forma aproximada **solo con los de InvGate**
+   *    (pedido del usuario 2026-12-16: documento y nombre se validan contra InvGate; pci solo
+   *    aporta el cruce por id). Si no coinciden, vuelve a pedir el nombre.
    * Recién ahí decide: sale por `recognized` (completa `Conversation.userId` y la identidad del
    * turno) o por `unrecognized`: datos que no coinciden tras los intentos, o una persona que está en
    * InvGate pero no en pci (queda en `flowState.identifiedExternal`; no se crea un `User`: "no
    * hablamos con desconocidos"). Los intentos (`data.maxAttempts`) son uno solo para los dos pasos.
    *
-   * Sin InvGate configurado (`INVGATE_API_URL` vacía, el caso de desarrollo) rige C55: no se pide
-   * documento ni legajo; se valida solo nombre y apellido, con la misma tolerancia, contra los
-   * usuarios de pci de la empresa de la llamada. Lo mismo con `data.idLabel = 'nombre'` aunque
-   * InvGate esté configurado (pedido del usuario 2026-12-11: producción todavía no tiene los
-   * documentos cargados). Una sola coincidencia reconoce; ninguna o más de
-   * una gastan el intento.
+   * Validación solo por nombre y apellido contra los usuarios de pci de la empresa de la llamada
+   * (misma tolerancia; gana la única persona con mejor puntaje, un empate gasta el intento):
+   * - sin InvGate configurado (`INVGATE_API_URL` vacía, el caso de desarrollo, C55);
+   * - con `data.idLabel = 'nombre'` (pedido del usuario 2026-12-11: producción todavía no tiene los
+   *   documentos cargados);
+   * - si la búsqueda en InvGate falla (timeout, error): no se gasta el intento, se avisa y se pasa
+   *   a pedir el nombre (pedido del usuario 2026-12-16).
+   *
+   * Textos: `text` es la primera pregunta (el número, o el nombre en modo `nombre`), `namePrompt`
+   * la pregunta por el nombre después del número, `retryText` el reintento del número y
+   * `nameRetryText` el del nombre.
    */
   private async executeVoiceIdentifyNode(
     node: any,
@@ -3698,9 +3704,15 @@ export class ConversationsService implements OnModuleInit {
     const label = data.idLabel === 'legajo' ? 'legajo' : 'documento';
     const field = VOICE_IDENTIFY_FIELDS.includes(data.idField) ? data.idField : 'employee_number';
     const maxAttempts = Number(data.maxAttempts) > 0 ? Number(data.maxAttempts) : VOICE_IDENTIFY_DEFAULT_ATTEMPTS;
+    const nameOnly = data.idLabel === 'nombre';
     const askDocument = data.text?.trim() || identifyAskDocument(label);
     const askName = data.namePrompt?.trim() || VOICE_TEXTS.identifyAskName;
     const retry = data.retryText?.trim() || identifyRetryDocument(label);
+    // En modo `nombre` la primera pregunta es `text` (antes era `namePrompt`: se respeta lo ya cargado).
+    const askNameOnly = nameOnly
+      ? data.text?.trim() || data.namePrompt?.trim() || VOICE_TEXTS.identifyAskNameOnly
+      : VOICE_TEXTS.identifyAskNameOnly;
+    const retryName = data.nameRetryText?.trim() || VOICE_TEXTS.identifyRetryNameOnly;
 
     const exit = (recognized: boolean): NodeExecutionResult => {
       delete flowState.__awaiting;
@@ -3708,13 +3720,9 @@ export class ConversationsService implements OnModuleInit {
       return { sourceHandle: recognized ? 'recognized' : 'unrecognized', flowState };
     };
 
-    const askNameOnly = data.namePrompt?.trim() || VOICE_TEXTS.identifyAskNameOnly;
-    const retryNameOnly = VOICE_TEXTS.identifyRetryNameOnly;
-
     // Primera llegada: pedir el documento (con InvGate) o directamente el nombre (C55).
     if (flowState.__awaiting !== node.id) {
       flowState.__awaiting = node.id;
-      const nameOnly = data.idLabel === 'nombre';
       if (nameOnly || !(await this.invgateService.isConfigured())) {
         this.logger.log(
           nameOnly
@@ -3737,18 +3745,22 @@ export class ConversationsService implements OnModuleInit {
       state.attempts += 1;
       if (state.attempts >= maxAttempts) return exit(false);
       flowState.__identify = { ...state, attempts: state.attempts };
-      return { responseText: state.step === 'document' ? retry : retryNameOnly, waitForInput: true, flowState };
+      return { responseText: state.step === 'document' ? retry : retryName, waitForInput: true, flowState };
     };
 
     if (state.step === 'name_only') {
       const memberships = await this.prisma.userTenant.findMany({
         where: { tenantId, user: { deletedAt: null } },
-        include: { user: true, role: true },
+        select: {
+          user: { select: { id: true, firstName: true, lastName: true, email: true } },
+          role: { select: { id: true, name: true } },
+        },
       });
-      const matches = memberships.filter((m) => nameMatches(body, m.user.firstName, m.user.lastName));
-      // Dos personas que matchean el mismo nombre no identifican a nadie.
-      if (matches.length !== 1) return fail();
-      return this.recognizeVoiceCaller(matches[0].user, matches[0].role, conversation, flowState, exit);
+      // Gana la única persona con mejor coincidencia ("Juan Pérez" no queda tapado por "Juan Carlos
+      // Pérez"); un empate (dos "Ana Pérez") no identifica a nadie.
+      const match = pickByName(body, memberships, (m) => m.user);
+      if (!match) return fail();
+      return this.recognizeVoiceCaller(match.user, match.role, conversation, flowState, exit);
     }
 
     if (state.step === 'document') {
@@ -3760,9 +3772,13 @@ export class ConversationsService implements OnModuleInit {
       try {
         found = await this.invgateService.findActiveUsersByNormalized(field, document, normalizeDocument);
       } catch (err) {
+        // InvGate caído no es culpa de la persona: sin gastar el intento, se valida por nombre
+        // contra los usuarios de la empresa, como sin InvGate (pedido del usuario 2026-12-16).
         this.logger.warn(
-          `[${tenantId}] voice_identify '${node.id}': falló la búsqueda en InvGate (${err instanceof Error ? err.message : err}).`,
+          `[${tenantId}] voice_identify '${node.id}': falló la búsqueda en InvGate (${err instanceof Error ? err.message : err}) → valida nombre y apellido contra los usuarios de la empresa.`,
         );
+        flowState.__identify = { step: 'name_only', attempts: state.attempts };
+        return { responseText: VOICE_TEXTS.identifyFallbackName, waitForInput: true, flowState };
       }
       this.logger.log(
         `[${tenantId}] voice_identify '${node.id}': búsqueda en InvGate por ${field} en ${Date.now() - started} ms → ${found.length} persona(s).`,
@@ -3772,7 +3788,7 @@ export class ConversationsService implements OnModuleInit {
       const person = found[0];
       const pciUser = await this.prisma.user.findFirst({
         where: { invgateUserId: String(person.id), deletedAt: null, tenants: { some: { tenantId } } },
-        select: { id: true, firstName: true, lastName: true },
+        select: { id: true },
       });
       if (!pciUser) {
         this.logger.log(`[${tenantId}] voice_identify '${node.id}': InvGate ${person.id} no está vinculado a ningún usuario de pci de esta empresa.`);
@@ -3786,19 +3802,14 @@ export class ConversationsService implements OnModuleInit {
           lastname: person.lastname ?? null,
           email: person.email ?? null,
           pciUserId: pciUser?.id ?? null,
-          pciFirstName: pciUser?.firstName ?? null,
-          pciLastName: pciUser?.lastName ?? null,
         },
       };
       return { responseText: askName, waitForInput: true, flowState };
     }
 
     const candidate = state.candidate ?? {};
-    // Vale el nombre de InvGate o el de pci: pueden estar cargados distinto ("Martin Javier" / "Martín").
-    const nameOk =
-      nameMatches(body, candidate.name, candidate.lastname) ||
-      (candidate.pciUserId && nameMatches(body, candidate.pciFirstName, candidate.pciLastName));
-    if (!nameOk) return fail();
+    // El nombre se valida contra InvGate; pci solo aporta el cruce por id.
+    if (!nameMatches(body, candidate.name, candidate.lastname)) return fail();
 
     const user = candidate.pciUserId
       ? await this.prisma.user.findFirst({
