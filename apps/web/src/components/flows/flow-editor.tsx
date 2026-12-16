@@ -1939,8 +1939,8 @@ function NodeProperties({
             <div>
               <label className="block text-sm font-medium mb-1">Pregunta por nombre y apellido</label>
               <textarea
-                value={data.text || data.namePrompt || ''}
-                onChange={(e) => onUpdate('text', e.target.value)}
+                value={data.namePrompt || ''}
+                onChange={(e) => onUpdate('namePrompt', e.target.value)}
                 placeholder="Para identificarte, decime tu nombre y apellido."
                 className="w-full border rounded p-2 text-sm"
                 rows={2}

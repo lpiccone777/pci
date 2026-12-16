@@ -809,7 +809,13 @@ describe('Canal de voz: voice.events y voice.turn (BE-VOZ-*)', () => {
         channel: 'voice',
         nodes: [
           startNode('start', { noGreeting: true }),
-          node('ident', 'voice_identify', { idLabel: 'nombre', text: '¿Quién habla?', nameRetryText: 'No te ubico, repetilo.' }),
+          node('ident', 'voice_identify', {
+            idLabel: 'nombre',
+            // `text` quedó de cuando el nodo pedía documento: en modo nombre no se usa.
+            text: 'Me decís tu número de documento?',
+            namePrompt: '¿Quién habla?',
+            nameRetryText: 'No te ubico, repetilo.',
+          }),
           messageNode('ok', 'Hola {{userName}}.'),
           messageNode('no', 'No te pude identificar.'),
         ],

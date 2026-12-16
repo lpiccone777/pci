@@ -3688,9 +3688,9 @@ export class ConversationsService implements OnModuleInit {
    * - si la búsqueda en InvGate falla (timeout, error): no se gasta el intento, se avisa y se pasa
    *   a pedir el nombre (pedido del usuario 2026-12-16).
    *
-   * Textos: `text` es la primera pregunta (el número, o el nombre en modo `nombre`), `namePrompt`
-   * la pregunta por el nombre después del número, `retryText` el reintento del número y
-   * `nameRetryText` el del nombre.
+   * Textos: `text` es la pregunta por el número, `namePrompt` la pregunta por el nombre (después del
+   * número, o la única en modo `nombre`), `retryText` el reintento del número y `nameRetryText` el
+   * del nombre.
    */
   private async executeVoiceIdentifyNode(
     node: any,
@@ -3708,9 +3708,11 @@ export class ConversationsService implements OnModuleInit {
     const askDocument = data.text?.trim() || identifyAskDocument(label);
     const askName = data.namePrompt?.trim() || VOICE_TEXTS.identifyAskName;
     const retry = data.retryText?.trim() || identifyRetryDocument(label);
-    // En modo `nombre` la primera pregunta es `text` (antes era `namePrompt`: se respeta lo ya cargado).
+    // En modo `nombre` la pregunta es `namePrompt`; `text` (la pregunta por el número) no se usa,
+    // aunque haya quedado cargado de cuando el nodo pedía documento. Sin InvGate (o caído) en un
+    // nodo de documento, la pregunta por defecto: `namePrompt` ahí es "Gracias. Ahora decime…".
     const askNameOnly = nameOnly
-      ? data.text?.trim() || data.namePrompt?.trim() || VOICE_TEXTS.identifyAskNameOnly
+      ? data.namePrompt?.trim() || VOICE_TEXTS.identifyAskNameOnly
       : VOICE_TEXTS.identifyAskNameOnly;
     const retryName = data.nameRetryText?.trim() || VOICE_TEXTS.identifyRetryNameOnly;
 

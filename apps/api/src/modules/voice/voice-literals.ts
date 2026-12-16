@@ -114,7 +114,7 @@ export function collectVoiceLiterals(flows: FlowGraph[]): string[] {
           // Mismos textos que `executeVoiceIdentifyNode`, según el modo del nodo.
           add(data.nameRetryText?.trim() || VOICE_TEXTS.identifyRetryNameOnly);
           if (data.idLabel === 'nombre') {
-            add(data.text?.trim() || data.namePrompt?.trim() || VOICE_TEXTS.identifyAskNameOnly);
+            add(data.namePrompt?.trim() || VOICE_TEXTS.identifyAskNameOnly);
             break;
           }
           const label = data.idLabel === 'legajo' ? 'legajo' : 'documento';
