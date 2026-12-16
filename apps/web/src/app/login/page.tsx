@@ -8,8 +8,9 @@ export default function LoginPage() {
   const { login, verifyOtp, token, isLoading } = useAuth();
   const router = useRouter();
 
-  const [email, setEmail] = useState('admin@pci.local');
-  const [password, setPassword] = useState('changeme123');
+  // Campos vacíos: nada de credenciales precargadas (antes venían las del seed de desarrollo).
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [code, setCode] = useState('');
   const [step, setStep] = useState<'credentials' | 'otp'>('credentials');
   const [error, setError] = useState('');
@@ -78,6 +79,7 @@ export default function LoginPage() {
               <input
                 id="login-email"
                 type="email"
+                autoComplete="username"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 className="w-full px-3 py-2 border rounded focus:outline-none focus:ring-2 focus:ring-blue-500"
@@ -89,6 +91,7 @@ export default function LoginPage() {
               <input
                 id="login-password"
                 type="password"
+                autoComplete="current-password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 className="w-full px-3 py-2 border rounded focus:outline-none focus:ring-2 focus:ring-blue-500"
