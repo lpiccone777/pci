@@ -1,0 +1,88 @@
+<h1>Descripción general</h1>
+<p>VerbIA es una plataforma conversacional inteligente. Recibe mensajes de WhatsApp, identifica a la persona y a su empresa, y conduce la conversación según flujos que se diseñan visualmente. Los flujos pueden apoyarse en modelos de lenguaje de distintos proveedores, consultar fuentes de información de la empresa y registrar casos en un sistema de tickets.</p>
+<p>Una misma instalación atiende a varias empresas con los datos separados. El rol del asistente no está fijado en el código: lo definen los flujos y las instrucciones que carga cada empresa.</p>
+<p>La obra tiene dos componentes: el <b>servidor</b>, con la lógica y los datos, y el <b>panel web</b> de administración. Los modelos de lenguaje, los servicios de mensajería, InvGate y las fuentes de verdad son servicios externos y no forman parte de esta presentación.</p>
+<h1>Arquitectura</h1>
+<pre class="d">   Panel web (React)                     WhatsApp
+          |                       Meta / Twilio / Gupshup
+          | HTTPS (API REST)                | webhooks
+          v                                 v
+ +-------------------------------------------------------------+
+ |              Servidor VerbIA (Node.js + NestJS)             |
+ |  Autenticación · Empresas · Roles · Flujos · Configuración  |
+ |  Motor de conversaciones · Modelos de lenguaje · Conectores |
+ +-------------------------------------------------------------+
+      |                  |                        |
+      v                  v                        v
+ PostgreSQL          RabbitMQ           Proveedores de modelos,
+ (Prisma ORM)    (colas de mensajes)   InvGate, SMS, correo y
+                                          fuentes de verdad</pre>
+<p>El servidor se organiza en módulos por dominio, cada uno con su controlador (API) y su servicio (lógica). Los canales están desacoplados del motor de conversaciones: los mensajes entran y salen por colas de RabbitMQ, de modo que el motor no depende de los detalles de cada proveedor.</p>
+<h1>Tecnologías</h1>
+<table><tr><th>Capa</th><th>Tecnología</th></tr>
+<tr><td>Lenguaje</td><td>TypeScript, compilado a JavaScript</td></tr>
+<tr><td>Servidor</td><td>Node.js 22, NestJS 11 sobre Express</td></tr>
+<tr><td>Base de datos</td><td>PostgreSQL, con Prisma 5 como ORM</td></tr>
+<tr><td>Mensajería interna</td><td>RabbitMQ (amqplib)</td></tr>
+<tr><td>Autenticación</td><td>JSON Web Tokens (Passport); contraseñas con bcrypt</td></tr>
+<tr><td>Modelos de lenguaje</td><td>OpenAI, Gemini, Claude, OpenRouter, OpenCode Go y MiniMax</td></tr>
+<tr><td>Fuentes de verdad</td><td>Model Context Protocol (MCP) y colas RabbitMQ</td></tr>
+<tr><td>Correo e imágenes</td><td>Nodemailer y sharp</td></tr>
+<tr><td>Panel web</td><td>Next.js 16, React 19 y Tailwind CSS 4, exportado como sitio estático</td></tr>
+<tr><td>Editor de flujos</td><td>React Flow (@xyflow/react)</td></tr></table>
+<p>Las bibliotecas mencionadas son de terceros, se usan bajo sus propias licencias y no se reivindican como parte de la obra.</p>
+<h1>Módulos del servidor</h1>
+<table><tr><th>Módulo</th><th>API</th><th>Función</th></tr>
+<tr><td>Autenticación</td><td><code>/auth</code></td><td>Ingreso, verificación en dos pasos y datos de la sesión</td></tr>
+<tr><td>Usuarios</td><td><code>/users</code></td><td>Alta, edición, baja e importación masiva; pertenencia a una o varias empresas</td></tr>
+<tr><td>Empresas</td><td><code>/tenants</code></td><td>Alta, edición, baja lógica y restauración</td></tr>
+<tr><td>Roles y permisos</td><td><code>/roles</code></td><td>Roles propios de cada empresa y sus permisos por recurso y acción</td></tr>
+<tr><td>Áreas</td><td><code>/areas</code></td><td>Agrupación de usuarios</td></tr>
+<tr><td>Flujos</td><td><code>/flows</code></td><td>Diseño de conversaciones, asignación a empresas y roles, variantes por calendario</td></tr>
+<tr><td>Conversaciones</td><td><code>/conversations</code></td><td>Motor que ejecuta los flujos; API de simulación para pruebas</td></tr>
+<tr><td>Modelos de lenguaje</td><td>Interno</td><td>Interfaz única para todos los proveedores</td></tr>
+<tr><td>Fuentes de verdad</td><td><code>/context-sources</code></td><td>Conexiones a servicios de información y su prueba</td></tr>
+<tr><td>Skills</td><td><code>/skills</code></td><td>Instrucciones reutilizables para el asistente</td></tr>
+<tr><td>Calendario</td><td><code>/schedule-calendar</code></td><td>Feriados y guardias, con importación de feriados nacionales</td></tr>
+<tr><td>InvGate</td><td><code>/invgate</code></td><td>Catálogo, creación y consulta de tickets</td></tr>
+<tr><td>Canales</td><td><code>/webhooks</code></td><td>Recepción y envío por WhatsApp (Meta, Twilio, Gupshup); envío de SMS</td></tr>
+<tr><td>Dispositivos</td><td>Interno</td><td>Reconocimiento y validación de dispositivos</td></tr>
+<tr><td>Métricas</td><td><code>/metrics</code></td><td>Indicadores del Dashboard</td></tr>
+<tr><td>Configuración</td><td><code>/settings</code></td><td>Parámetros generales, con cifrado de credenciales</td></tr>
+<tr><td>Broker</td><td>Interno</td><td>Publicación, consumo y pedido-respuesta sobre RabbitMQ</td></tr></table>
+<h1>Modelo de datos</h1>
+<p>El esquema está definido en <code>prisma/schema.prisma</code>. Entidades principales:</p>
+<table><tr><th>Entidad</th><th>Contenido</th></tr>
+<tr><td>User, UserTenant</td><td>Personas y su pertenencia a cada empresa, con rol y área</td></tr>
+<tr><td>Tenant, Area</td><td>Empresas y áreas</td></tr>
+<tr><td>Role, RolePermission</td><td>Roles y permisos por recurso y acción</td></tr>
+<tr><td>Device, DeviceValidation</td><td>Dispositivos reconocidos y validaciones</td></tr>
+<tr><td>Conversation, Message</td><td>Conversaciones, posición en el flujo, variables y mensajes</td></tr>
+<tr><td>PendingTenantSelection</td><td>Elección de empresa pendiente, para personas que pertenecen a varias</td></tr>
+<tr><td>Flow, TenantFlow, TenantFlowRole</td><td>Flujos (nodos y conexiones) y su asignación a empresas y roles</td></tr>
+<tr><td>FlowAlternative, FlowNodeRoundRobin</td><td>Variantes de guardia y feriado; turnos de derivación</td></tr>
+<tr><td>Skill, ContextSource</td><td>Instrucciones y fuentes de verdad</td></tr>
+<tr><td>ScheduleCalendarEntry</td><td>Feriados y guardias, con repetición</td></tr>
+<tr><td>Ticket, Metric</td><td>Casos registrados e indicadores</td></tr>
+<tr><td>Setting, TwilioContentTemplate</td><td>Parámetros de configuración y plantillas de mensajes</td></tr></table>
+<h1>Flujos principales</h1>
+<h2>Mensaje entrante</h2>
+<p>El proveedor de WhatsApp entrega el mensaje en un webhook, que lo publica en una cola. El motor determina la empresa según el teléfono; si la persona pertenece a varias, le pregunta con cuál quiere hablar. Si el teléfono no está registrado, el mensaje no se atiende. Luego retoma la conversación abierta o inicia una con el flujo que corresponde a la empresa, al rol y al calendario.</p>
+<h2>Ejecución de un flujo</h2>
+<p>El motor avanza nodo por nodo hasta que necesita una respuesta de la persona. La posición y las variables se guardan en la base de datos, de modo que la conversación continúa aunque el servidor se reinicie. Si en un menú la persona escribe con sus palabras en lugar de elegir un número, el modelo de lenguaje interpreta a qué opción se refiere.</p>
+<h2>Consulta al modelo de lenguaje</h2>
+<p>El servidor arma las instrucciones con el texto general, el skill del flujo y la información obtenida de la fuente de verdad, si el flujo tiene una. La consulta pasa siempre por la interfaz común, por lo que cambiar de proveedor no modifica los flujos. El mismo mecanismo permite extraer datos concretos de lo que escribió la persona y volver a preguntar los que falten.</p>
+<h1>Seguridad</h1>
+<ul><li><b>Sesiones:</b> el token identifica solo a la persona; la pertenencia a la empresa se verifica en cada solicitud.</li>
+<li><b>Separación por empresa:</b> antes de acceder a los datos de una empresa, el servidor valida que la persona pertenezca a ella.</li>
+<li><b>Permisos:</b> las acciones del panel se habilitan según los permisos del rol. La configuración general exige, además, pertenecer a la empresa de sistema.</li>
+<li><b>Verificación en dos pasos:</b> código de un solo uso enviado por correo.</li>
+<li><b>Contraseñas:</b> se guardan con bcrypt.</li>
+<li><b>Credenciales de servicios:</b> se cifran con AES-256-GCM y la API nunca las devuelve en texto claro.</li>
+<li><b>Números no registrados:</b> no generan usuarios, conversaciones ni consultas al modelo de lenguaje.</li></ul>
+<h1>Compilación y ejecución</h1>
+<p>La versión presentada se compiló con Node.js 22 desde el código fuente:</p>
+<pre>pnpm install --frozen-lockfile    # dependencias exactas
+pnpm --filter api run build       # servidor
+pnpm --filter web run build       # panel web</pre>
+<p>Para ejecutarse requiere Node.js, PostgreSQL, RabbitMQ y un servidor de archivos estáticos. Los pasos están en el Manual de Instalación.</p>

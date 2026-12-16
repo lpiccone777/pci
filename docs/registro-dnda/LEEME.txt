@@ -1,0 +1,23 @@
+VerbIA - Plataforma Conversacional Inteligente
+Paquete para el registro de la obra de software (DNDA)
+
+Título:       VerbIA
+Titular:      Intersoft SA
+Domicilio:    Lavalle 381, Piso 4, CABA (C1047AAG), Buenos Aires, Argentina
+Versión:      1.0.0 (revisión @REVISION@)
+Fecha:        @FECHA@
+
+Descripción para el formulario (hasta 250 caracteres):
+@DESCRIPCION@
+
+CONTENIDO
+  01-Codigo-compilado/        Servidor y panel web, compilados y listos para instalar
+  02-Manuales-de-usuario/     Manual de Usuario y Manual de Instalación
+  03-Documentacion-tecnica/   Documentación técnica
+  HASHES-SHA256.txt           Huella de cada archivo
+
+COMPONENTES DE TERCEROS
+La obra usa bibliotecas de terceros bajo sus propias licencias; no se reivindican
+como propias. Las del servidor no están incluidas: se descargan al instalar, según
+package-lock.json. El panel web incluye, compiladas, Next.js, React, React Flow
+(@xyflow/react), react-big-calendar, date-fns y SheetJS (xlsx).

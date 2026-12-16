@@ -1,0 +1,1 @@
+Plataforma que permite a empresas atender por WhatsApp con un asistente de rol configurable. Incluye diseño visual de conversaciones, modelos de lenguaje, fuentes de información, tickets, usuarios, permisos y calendario.

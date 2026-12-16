@@ -1,0 +1,70 @@
+<h1>Introducción</h1>
+<p>Este manual explica cómo instalar VerbIA 1.0.0 en un servidor. Está dirigido a personal técnico.</p>
+<h2>Contenido del paquete</h2>
+<table><tr><th>Archivo</th><th>Contenido</th></tr>
+<tr><td>VerbIA-servidor-1.0.0-compilado.zip</td><td>Servidor: código compilado, esquema de datos y lista de dependencias</td></tr>
+<tr><td>VerbIA-web-1.0.0-compilado.zip</td><td>Panel web: archivos estáticos listos para publicar</td></tr></table>
+<h2>Qué se necesita</h2>
+<table><tr><th>Componente</th><th>Detalle</th></tr>
+<tr><td>Node.js</td><td>Versión 22, con npm</td></tr>
+<tr><td>PostgreSQL</td><td>Versión 16, con una base de datos vacía para VerbIA</td></tr>
+<tr><td>RabbitMQ</td><td>Versión 3.13</td></tr>
+<tr><td>Servidor web</td><td>Cualquiera que publique archivos estáticos, por ejemplo nginx</td></tr>
+<tr><td>Conexión a internet</td><td>Para instalar las dependencias y para usar WhatsApp y el modelo de lenguaje</td></tr></table>
+<h1>Instalar el servidor</h1>
+<h2>Descomprimir e instalar dependencias</h2>
+<pre>unzip VerbIA-servidor-1.0.0-compilado.zip
+cd verbia-servidor-1.0.0
+npm ci</pre>
+<p>Se instalan las versiones exactas indicadas en <code>package-lock.json</code>.</p>
+<h2>Definir la configuración</h2>
+<p>El servidor toma su configuración de variables de entorno. También se pueden escribir en un archivo <code>.env</code> dentro de la carpeta del servidor, con acceso restringido.</p>
+<table><tr><th>Variable</th><th>Contenido</th></tr>
+<tr><td><code>NODE_ENV</code></td><td><code>production</code></td></tr>
+<tr><td><code>PORT</code></td><td>Puerto del servidor: <code>3001</code></td></tr>
+<tr><td><code>DATABASE_URL</code></td><td>Dirección de la base de datos PostgreSQL</td></tr>
+<tr><td><code>RABBITMQ_URL</code></td><td>Dirección de RabbitMQ</td></tr>
+<tr><td><code>JWT_SECRET</code></td><td>Clave larga y aleatoria para firmar las sesiones</td></tr>
+<tr><td><code>SETTINGS_ENCRYPTION_KEY</code></td><td>Clave de 64 caracteres hexadecimales para cifrar las credenciales guardadas</td></tr></table>
+<p>Las dos claves se pueden generar ejecutando este comando una vez para cada una:</p>
+<pre>openssl rand -hex 32</pre>
+<div class="nota"><b>Importante:</b> guardá <code>SETTINGS_ENCRYPTION_KEY</code> en un lugar seguro. Si se pierde o se cambia, hay que volver a cargar las credenciales desde Configuración.</div>
+<h2>Crear las tablas</h2>
+<p>Con la base de datos vacía y la configuración definida:</p>
+<pre>npm run crear-tablas</pre>
+<h2>Carga inicial</h2>
+<p>La empresa de sistema, el rol de superadministración y el primer usuario los carga Intersoft durante la puesta en marcha. La contraseña inicial se debe cambiar en el primer uso, desde <b>Usuarios</b>.</p>
+<h2>Iniciar</h2>
+<pre>npm start</pre>
+<p>El servidor está listo cuando aparece el mensaje <code>Nest application successfully started</code>. Para uso permanente, conviene ejecutarlo con un administrador de procesos que lo reinicie junto con el equipo.</p>
+<h1>Publicar el panel web</h1>
+<ol><li>Descomprimí <b>VerbIA-web-1.0.0-compilado.zip</b> en la carpeta que publica el servidor web.</li><li>Configurá el servidor web para que, en cada ruta, entregue el archivo <code>index.html</code> de la carpeta correspondiente.</li></ol>
+<p>Ejemplo para nginx:</p>
+<pre>server {
+  listen 8080;
+  root /var/www/verbia-web-1.0.0;
+  index index.html;
+  location / { try_files $uri $uri/ =404; }
+}</pre>
+<div class="nota"><b>Importante:</b> esta compilación se comunica con el servidor en <code>http://localhost:3001</code>, es decir, en el mismo equipo donde se abre el navegador. Para publicar VerbIA en otra dirección, Intersoft entrega el panel compilado con esa dirección.</div>
+<h1>Configurar los servicios</h1>
+<p>Ingresá al panel con el usuario de superadministración, elegí la empresa de sistema y abrí <b>Configuración</b>.</p>
+<table><tr><th>Servicio</th><th>Pestaña</th><th>Datos necesarios</th></tr>
+<tr><td>Modelo de lenguaje</td><td>LLM</td><td>Proveedor, modelo y clave</td></tr>
+<tr><td>WhatsApp</td><td>Mensajería</td><td>Proveedor (Meta, Twilio o Gupshup) y sus credenciales</td></tr>
+<tr><td>SMS</td><td>Mensajería</td><td>Proveedor (Twilio o Gupshup) y número emisor</td></tr>
+<tr><td>Correo</td><td>Mensajería</td><td>Servidor SMTP, usuario, contraseña y remitente</td></tr>
+<tr><td>InvGate</td><td>Integraciones</td><td>Dirección, usuario técnico y token</td></tr></table>
+<p>El correo es necesario para la verificación en dos pasos, que en producción está activada. En la primera puesta en marcha, definí las variables de correo (<code>EMAIL_SMTP_HOST</code>, <code>EMAIL_SMTP_PORT</code>, <code>EMAIL_SMTP_USER</code>, <code>EMAIL_SMTP_PASS</code> y <code>EMAIL_FROM</code>) antes de ingresar.</p>
+<h2>Recibir mensajes de WhatsApp</h2>
+<p>El servidor debe tener una dirección pública con HTTPS. En el proveedor elegido, indicá la dirección de aviso que corresponda:</p>
+<table><tr><th>Proveedor</th><th>Ruta</th></tr><tr><td>Meta</td><td><code>/webhooks/whatsapp</code></td></tr><tr><td>Twilio</td><td><code>/webhooks/twilio</code></td></tr><tr><td>Gupshup</td><td><code>/webhooks/gupshup</code></td></tr></table>
+<p>Después de cambiar el proveedor de WhatsApp hay que reiniciar el servidor.</p>
+<h1>Verificar la instalación</h1>
+<ol><li>Abrí el panel e ingresá.</li><li>Creá una empresa, un rol y un usuario con tu número de teléfono.</li><li>Creá un flujo simple, asignalo a la empresa y marcá <b>Inicio</b>.</li><li>Escribile al número de WhatsApp configurado: tiene que responder el saludo del flujo.</li></ol>
+<h1>Problemas frecuentes</h1>
+<table><tr><th>Situación</th><th>Qué hacer</th></tr>
+<tr><td>El servidor no inicia</td><td>Verificá que estén definidas <code>DATABASE_URL</code>, <code>RABBITMQ_URL</code> y <code>JWT_SECRET</code>, y que PostgreSQL y RabbitMQ respondan.</td></tr>
+<tr><td>El panel abre pero no deja ingresar</td><td>Verificá que el servidor responda en <code>http://localhost:3001</code>.</td></tr>
+<tr><td>No se puede guardar una clave en Configuración</td><td>Falta definir <code>SETTINGS_ENCRYPTION_KEY</code>.</td></tr>
+<tr><td>No llega el código de verificación</td><td>Revisá los datos del servidor de correo.</td></tr></table>

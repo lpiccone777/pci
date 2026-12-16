@@ -1,0 +1,109 @@
+<h1>Introducción</h1>
+<h2>¿Qué es VerbIA?</h2>
+<p>VerbIA es una plataforma conversacional inteligente. Permite que una empresa atienda a las personas por WhatsApp con un asistente automático que sigue las conversaciones que la propia empresa diseña y que puede apoyarse en modelos de lenguaje (inteligencia artificial) para entender y responder.</p>
+<p>El rol del asistente lo define cada empresa: soporte técnico, recursos humanos, atención comercial u otro. Este manual explica cómo administrarlo desde el panel web.</p>
+<h2>A quién está dirigido este manual</h2>
+<p>A las personas que administran el asistente. Lo que cada una ve en el menú depende de los permisos de su rol.</p>
+<table><tr><th>Sección del menú</th><th>Para qué sirve</th></tr>
+<tr><td>Dashboard</td><td>Resumen de usuarios, empresas, conversaciones y tickets</td></tr>
+<tr><td>Usuarios</td><td>Personas habilitadas para usar el panel o hablar con el asistente</td></tr>
+<tr><td>Tenants</td><td>Empresas cargadas en la plataforma (solo administración del sistema)</td></tr>
+<tr><td>Áreas y Roles</td><td>Organización de las personas y sus permisos</td></tr>
+<tr><td>Flujos IVR</td><td>Diseño de las conversaciones</td></tr>
+<tr><td>Fuentes de Verdad</td><td>Conexiones a información de la empresa e instrucciones para el asistente</td></tr>
+<tr><td>Calendario</td><td>Feriados y guardias</td></tr>
+<tr><td>Configuración</td><td>Parámetros generales (solo administración del sistema)</td></tr></table>
+<h1>Acceso al sistema</h1>
+<h2>Ingresar</h2>
+<ol><li>Abrí la dirección de VerbIA en el navegador.</li><li>Escribí tu <b>Email</b> y tu <b>Contraseña</b>.</li><li>Hacé clic en <b>Ingresar</b>.</li><li>Si está activada la verificación en dos pasos, escribí el <b>Código OTP</b> que te llega por correo. Vence a los 5 minutos, salvo que se configure otro plazo.</li></ol>
+<figure class="m"><img src="img/login.png"><figcaption>Pantalla de ingreso</figcaption></figure>
+<h2>Elegir la empresa</h2>
+<p>Si trabajás con más de una empresa, elegila en la lista que está debajo de tu email, arriba a la izquierda. Todo lo que ves y modificás corresponde a la empresa elegida.</p>
+<h2>Dashboard</h2>
+<p>Es la primera pantalla. Muestra las cantidades de usuarios, conversaciones y tickets de la empresa, el total de empresas, y tu rol con sus permisos.</p>
+<figure><img src="img/dashboard.png"><figcaption>Dashboard</figcaption></figure>
+<h1>Personas, áreas y roles</h1>
+<h2>Usuarios</h2>
+<p>El asistente solo conversa con personas registradas: las reconoce por su número de teléfono. Los mensajes de números no registrados no se atienden.</p>
+<figure><img src="img/usuarios.png"><figcaption>Listado de usuarios, con filtros por nombre, apellido y rol</figcaption></figure>
+<h3>Dar de alta una persona</h3>
+<ol><li>Hacé clic en <b>Nuevo usuario</b>.</li><li>Completá <b>Nombre</b>, <b>Apellido</b>, <b>Email</b> y <b>Contraseña</b> (mínimo 8 caracteres).</li><li>Cargá el <b>Teléfono</b> con código de país: es el que usa para escribirle al asistente.</li><li>Elegí el <b>Rol</b> en cada empresa y, si corresponde, el <b>Área</b>.</li><li>Hacé clic en <b>Crear</b>.</li></ol>
+<figure class="m2"><img src="img/usuario-nuevo.png"><figcaption>Alta de un usuario</figcaption></figure>
+<h3>Importar desde Excel</h3>
+<p>Para cargar muchas personas juntas, hacé clic en <b>Importar desde Excel</b> y elegí una planilla .xlsx, .xls o .csv. La primera fila debe tener los nombres de las columnas. Al terminar, el sistema informa las filas que no se pudieron importar.</p>
+<h2>Áreas</h2>
+<p>Agrupan a las personas de la empresa. No cambian la conversación: los flujos se asignan por rol. Se crean con <b>Nueva área</b>. Un área con usuarios no se puede eliminar.</p>
+<h2>Roles y permisos</h2>
+<p>Cada empresa crea sus propios roles. Con <b>Nuevo rol</b> o <b>Editar</b> se marca, para cada recurso, si el rol puede <b>Ver</b>, <b>Crear</b>, <b>Modificar</b> o <b>Eliminar</b>.</p>
+<figure class="m2"><img src="img/rol.png"><figcaption>Permisos de un rol</figcaption></figure>
+<h1>Flujos de conversación</h1>
+<h2>Crear un flujo</h2>
+<p>Un flujo es el recorrido de la conversación, dibujado como un diagrama de nodos conectados.</p>
+<ol><li>Entrá a <b>Flujos IVR</b> y hacé clic en <b>Nuevo Flujo</b>.</li><li>Escribí el nombre y una descripción.</li><li>Arrastrá los nodos desde la lista de la izquierda y conectalos.</li><li>Hacé clic en un nodo para completar sus <b>Propiedades</b>, a la derecha.</li><li>En <b>Empresas y roles</b>, elegí para quién está disponible.</li><li>Marcá <b>Inicio</b> si es el flujo con el que empiezan las conversaciones.</li><li>Hacé clic en <b>Guardar</b>.</li></ol>
+<figure><img src="img/editor.png"><figcaption>Editor de flujos, con las propiedades del nodo Menú</figcaption></figure>
+<p>Desde el listado también podés <b>Exportar</b>, <b>Importar</b>, <b>Duplicar</b> y <b>Eliminar</b> flujos.</p>
+<h2>Tipos de nodo</h2>
+<table><tr><th>Nodo</th><th>Qué hace</th></tr>
+<tr><td>Inicio</td><td>Identifica a la persona por su teléfono y la saluda</td></tr>
+<tr><td>Mensaje</td><td>Envía un texto</td></tr>
+<tr><td>Menú</td><td>Ofrece opciones; cada una sigue un camino distinto</td></tr>
+<tr><td>Input</td><td>Pide un dato y lo guarda en una variable</td></tr>
+<tr><td>Condición</td><td>Elige el camino según el valor de una variable</td></tr>
+<tr><td>Crear Ticket / Consultar Ticket</td><td>Registra un caso en InvGate o informa su estado</td></tr>
+<tr><td>Transferir Agente</td><td>Deriva el caso a una persona, por correo o por ticket, por turno rotativo</td></tr>
+<tr><td>SMS</td><td>Envía un mensaje de texto a los usuarios elegidos</td></tr>
+<tr><td>Consultar LLM</td><td>Responde con el modelo de lenguaje o extrae datos de lo que escribió la persona</td></tr>
+<tr><td>Notificación</td><td>Envía un mensaje con un botón para confirmar o abrir un enlace</td></tr>
+<tr><td>Validar Dispositivo</td><td>Verifica la identidad con un código</td></tr>
+<tr><td>Variable</td><td>Guarda o lee un valor</td></tr>
+<tr><td>Webhook</td><td>Consulta o avisa a otro sistema</td></tr>
+<tr><td>Delay</td><td>Espera unos segundos</td></tr>
+<tr><td>Sub-flujo</td><td>Continúa en otro flujo</td></tr>
+<tr><td>Fin</td><td>Cierra la conversación</td></tr></table>
+<h2>Usar datos en los textos</h2>
+<p>Para incluir un dato en un mensaje, escribí el nombre de la variable entre llaves dobles. Por ejemplo, <code>{{userFirstName}}</code> se reemplaza por el nombre de la persona.</p>
+<h2>Cómo lo ve la persona</h2>
+<p>Con el flujo de la imagen anterior, la conversación queda así:</p>
+<table><tr><th style="width:26%">Quién escribe</th><th>Mensaje</th></tr>
+<tr><td>Ana</td><td>hola</td></tr>
+<tr><td>Asistente</td><td>¡Hola Ana! Soy el asistente de Empresa Demo.<br>¿En qué te puedo ayudar? 1. Vacaciones 2. Soporte técnico 3. Horarios</td></tr>
+<tr><td>Ana</td><td>2</td></tr>
+<tr><td>Asistente</td><td>Contame qué problema tenés.</td></tr>
+<tr><td>Ana</td><td>La impresora del segundo piso no imprime</td></tr>
+<tr><td>Asistente</td><td>Gracias. Registramos: La impresora del segundo piso no imprime<br>¡Que tengas un buen día!</td></tr></table>
+<p>La conversación se cierra sola después de 60 minutos sin mensajes y se puede retomar dentro de las 12 horas. Ambos plazos se cambian en Configuración.</p>
+<h2>Variantes para guardias y feriados</h2>
+<p>Arriba a la derecha del editor están <b>Principal</b>, <b>Guardia</b> y <b>Feriado</b>. Si armás una variante, VerbIA la usa en lugar del flujo principal durante las fechas marcadas en el Calendario.</p>
+<h1>Fuentes de Verdad y Skills</h1>
+<h2>Conexiones</h2>
+<p>Una fuente de verdad es un servicio externo con información de la empresa que el asistente puede consultar antes de responder. Para agregarla, completá el nombre, elegí el tipo, cargá los datos de conexión y hacé clic en <b>Crear</b>. Con <b>Probar conexión</b> verificás que responda. Después se elige en el editor del flujo.</p>
+<figure><img src="img/fuentes.png"><figcaption>Alta de una fuente de verdad</figcaption></figure>
+<h2>Skills</h2>
+<p>Un skill es un texto con instrucciones para el asistente: tono, temas, límites. Se crea en la pestaña <b>Skills</b> y se elige en el editor del flujo.</p>
+<figure><img src="img/skills.png"><figcaption>Skills</figcaption></figure>
+<h1>Calendario</h1>
+<p>Permite marcar feriados y guardias, para todos los roles o para uno en particular.</p>
+<ul><li>Hacé clic en un día, completá <b>Tipo</b>, <b>Rol</b>, <b>Título</b>, <b>Inicio</b> y <b>Fin</b>, y hacé clic en <b>Crear</b>.</li><li>Si se repite, elegí la frecuencia en <b>Repetir</b>.</li><li>Para cargar los feriados nacionales de Argentina, escribí el año y hacé clic en <b>Importar</b>.</li></ul>
+<figure><img src="img/calendario.png"><figcaption>Calendario de feriados y guardias</figcaption></figure>
+<h1>Administración del sistema</h1>
+<p>Estas secciones solo las ve quien administra la plataforma completa.</p>
+<h2>Empresas (Tenants)</h2>
+<p>Con <b>Nuevo Tenant</b> se da de alta una empresa. Los datos de cada empresa están separados de los de las demás. <b>Dar de baja</b> la desactiva; tildando <b>Mostrar dados de baja</b> se la puede restaurar.</p>
+<h2>Configuración</h2>
+<p>Cada parámetro muestra de dónde sale su valor y tiene su botón <b>Guardar</b>. <b>Restaurar</b> vuelve al valor original.</p>
+<table><tr><th>Pestaña</th><th>Qué se configura</th></tr>
+<tr><td>Seguridad</td><td>Verificación en dos pasos y vigencia de los dispositivos reconocidos</td></tr>
+<tr><td>LLM</td><td>Proveedor del modelo de lenguaje, modelo, clave y parámetros de respuesta</td></tr>
+<tr><td>Mensajería</td><td>WhatsApp, SMS y correo</td></tr>
+<tr><td>Integraciones</td><td>Conexión con InvGate</td></tr>
+<tr><td>Otros</td><td>Simulación y plazos de las conversaciones</td></tr></table>
+<figure><img src="img/llm.png"><figcaption>Configuración del modelo de lenguaje</figcaption></figure>
+<div class="nota"><b>Importante:</b> las claves se guardan cifradas y no se vuelven a mostrar. Para cambiar una, escribí la nueva y guardá.</div>
+<h1>Problemas frecuentes</h1>
+<table><tr><th>Situación</th><th>Qué hacer</th></tr>
+<tr><td>No puedo ingresar</td><td>Revisá el email y la contraseña. Quien administra la empresa puede asignarte una contraseña nueva desde Usuarios.</td></tr>
+<tr><td>No me llega el código</td><td>Revisá el correo no deseado. Si venció, volvé a ingresar para recibir otro.</td></tr>
+<tr><td>No veo una sección del menú</td><td>Tu rol no tiene ese permiso. Pedíselo a quien administra la empresa.</td></tr>
+<tr><td>El asistente no le responde a una persona</td><td>Verificá que esté en Usuarios, en la empresa correcta y con el teléfono completo.</td></tr>
+<tr><td>El asistente no usa el flujo nuevo</td><td>Verificá que esté guardado, que tenga marcado Inicio y que incluya la empresa y el rol de la persona.</td></tr>
+<tr><td>El asistente no puede responder consultas libres</td><td>Falta configurar el proveedor del modelo de lenguaje. La pantalla Configuración muestra un aviso con el dato faltante.</td></tr></table>
