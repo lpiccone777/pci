@@ -428,7 +428,7 @@ export class FlowService {
               select: { id: true, name: true, slug: true },
             },
             roles: {
-              select: { roleId: true },
+              select: { roleId: true, role: { select: { id: true, name: true } } },
             },
           },
         },
@@ -473,7 +473,7 @@ export class FlowService {
               select: { id: true, name: true, slug: true },
             },
             roles: {
-              select: { roleId: true },
+              select: { roleId: true, role: { select: { id: true, name: true } } },
             },
           },
         },

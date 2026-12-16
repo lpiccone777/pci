@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAuth } from '@/hooks/use-auth';
 import { useRouter } from 'next/navigation';
 import { apiFetch } from '@/lib/api';
@@ -16,7 +16,16 @@ interface Flow {
   createdAt: string;
   tenantFlows: Array<{
     tenant: { id: string; name: string; slug: string };
+    isStart: boolean;
+    roles: Array<{ roleId: string; role?: { id: string; name: string } }>;
   }>;
+}
+
+type StartFilter = 'all' | 'start' | 'not-start';
+
+/** Sin acentos ni mayúsculas, para que "atencion" encuentre "Atención". */
+function normalize(s: string) {
+  return s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 }
 
 /**
@@ -91,6 +100,53 @@ export default function FlowsList({ channel }: { channel: FlowChannel }) {
   useEffect(() => {
     loadFlows();
   }, [loadFlows]);
+
+  // --- Filtros (en cliente: el listado ya viene entero) ---
+  const [search, setSearch] = useState('');
+  const [startFilter, setStartFilter] = useState<StartFilter>('all');
+  // Por NOMBRE de rol, no por id: los roles son por empresa, y en "Todas las empresas"
+  // "Operador" de dos empresas distintas tiene que ser una sola opción.
+  const [roleFilter, setRoleFilter] = useState('');
+
+  /** Asignaciones que cuentan en la vista actual: las de la empresa activa, o todas. */
+  const relevantTenantFlows = useCallback(
+    (flow: Flow) =>
+      isAllTenants ? flow.tenantFlows : flow.tenantFlows.filter((tf) => tf.tenant.id === activeTenant),
+    [isAllTenants, activeTenant],
+  );
+
+  const roleOptions = useMemo(() => {
+    const names = new Set<string>();
+    for (const f of flows)
+      for (const tf of relevantTenantFlows(f))
+        for (const r of tf.roles ?? []) if (r.role?.name) names.add(r.role.name);
+    return [...names].sort((a, b) => a.localeCompare(b, 'es'));
+  }, [flows, relevantTenantFlows]);
+
+  // Si el rol elegido deja de existir (cambio de empresa), se suelta el filtro.
+  useEffect(() => {
+    if (roleFilter && !roleOptions.includes(roleFilter)) setRoleFilter('');
+  }, [roleOptions, roleFilter]);
+
+  const filteredFlows = useMemo(() => {
+    const q = normalize(search.trim());
+    return flows.filter((flow) => {
+      if (q && !normalize(flow.name).includes(q)) return false;
+      if (startFilter === 'all' && !roleFilter) return true;
+      // Inicio y rol se evalúan sobre la MISMA asignación (empresa): "de inicio para el rol X"
+      // significa una empresa donde el flujo es de inicio y lo recibe el rol X, no que lo sea en
+      // una empresa y tenga el rol en otra.
+      const tfs = relevantTenantFlows(flow);
+      if (tfs.length === 0) return startFilter === 'not-start' && !roleFilter;
+      return tfs.some(
+        (tf) =>
+          (startFilter === 'all' || (startFilter === 'start' ? tf.isStart : !tf.isStart)) &&
+          (!roleFilter || (tf.roles ?? []).some((r) => r.role?.name === roleFilter)),
+      );
+    });
+  }, [flows, search, startFilter, roleFilter, relevantTenantFlows]);
+
+  const hasFilters = search.trim() !== '' || startFilter !== 'all' || roleFilter !== '';
 
   async function deleteFlow(id: string) {
     if (!confirm('¿Eliminar este flujo?')) return;
@@ -235,8 +291,57 @@ export default function FlowsList({ channel }: { channel: FlowChannel }) {
         </div>
       )}
 
+      {flows.length > 0 && (
+        <div className="mb-4 flex flex-wrap items-center gap-3">
+          <input
+            type="search"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Buscar por nombre..."
+            className="w-64 rounded border border-gray-300 px-3 py-2 text-sm"
+          />
+          <select
+            value={startFilter}
+            onChange={(e) => setStartFilter(e.target.value as StartFilter)}
+            className="rounded border border-gray-300 px-3 py-2 text-sm"
+          >
+            <option value="all">Inicio: todos</option>
+            <option value="start">Solo de inicio</option>
+            <option value="not-start">Que no son de inicio</option>
+          </select>
+          <select
+            value={roleFilter}
+            onChange={(e) => setRoleFilter(e.target.value)}
+            className="rounded border border-gray-300 px-3 py-2 text-sm"
+            disabled={roleOptions.length === 0}
+          >
+            <option value="">Rol: todos</option>
+            {roleOptions.map((name) => (
+              <option key={name} value={name}>
+                {name}
+              </option>
+            ))}
+          </select>
+          {hasFilters && (
+            <button
+              onClick={() => {
+                setSearch('');
+                setStartFilter('all');
+                setRoleFilter('');
+              }}
+              className="text-sm text-blue-600 hover:underline"
+            >
+              Limpiar filtros
+            </button>
+          )}
+          <span className="text-sm text-gray-500">
+            {filteredFlows.length} de {flows.length}
+          </span>
+        </div>
+      )}
+
       <div className="grid gap-4">
-        {flows.map((flow) => (
+        {filteredFlows.map((flow) => (
           <div
             key={flow.id}
             className="bg-white p-4 rounded-lg shadow border hover:shadow-md transition"
@@ -259,15 +364,26 @@ export default function FlowsList({ channel }: { channel: FlowChannel }) {
                 {flow.description && (
                   <p className="text-gray-600 text-sm mt-1">{flow.description}</p>
                 )}
-                <div className="flex gap-2 mt-2">
-                  {flow.tenantFlows.map((tf) => (
-                    <span
-                      key={tf.tenant.id}
-                      className="bg-blue-50 text-blue-700 text-xs px-2 py-1 rounded"
-                    >
-                      {tf.tenant.name}
-                    </span>
-                  ))}
+                <div className="flex flex-wrap gap-2 mt-2">
+                  {flow.tenantFlows.map((tf) => {
+                    const roleNames = (tf.roles ?? [])
+                      .map((r) => r.role?.name)
+                      .filter(Boolean)
+                      .join(', ');
+                    return (
+                      <span
+                        key={tf.tenant.id}
+                        title={roleNames ? `Roles: ${roleNames}` : 'Sin roles habilitados'}
+                        className="bg-blue-50 text-blue-700 text-xs px-2 py-1 rounded"
+                      >
+                        {tf.tenant.name}
+                        {tf.isStart && (
+                          <span className="ml-1 rounded bg-green-100 px-1 text-green-800">Inicio</span>
+                        )}
+                        {roleNames && <span className="ml-1 text-blue-500">· {roleNames}</span>}
+                      </span>
+                    );
+                  })}
                   {flow.tenantFlows.length === 0 && (
                     <span className="bg-amber-50 text-amber-700 text-xs px-2 py-1 rounded">
                       Sin empresas
@@ -324,6 +440,12 @@ export default function FlowsList({ channel }: { channel: FlowChannel }) {
             </div>
           </div>
         ))}
+
+        {flows.length > 0 && filteredFlows.length === 0 && (
+          <div className="text-center py-12 text-gray-500">
+            Ningún flujo coincide con los filtros.
+          </div>
+        )}
 
         {flows.length === 0 && !error && (
           <div className="text-center py-12 text-gray-500">
