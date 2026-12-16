@@ -8,8 +8,8 @@ export default function LoginPage() {
   const { login, verifyOtp, token, isLoading } = useAuth();
   const router = useRouter();
 
-  const [email, setEmail] = useState('admin@pci.local');
-  const [password, setPassword] = useState('changeme123');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [code, setCode] = useState('');
   const [step, setStep] = useState<'credentials' | 'otp'>('credentials');
   const [error, setError] = useState('');
@@ -65,7 +65,7 @@ export default function LoginPage() {
   return (
     <div className="min-h-screen flex items-center justify-center bg-gray-100">
       <div className="bg-white p-8 rounded-lg shadow-md w-full max-w-md">
-        <h1 className="text-2xl font-bold mb-6 text-center text-gray-800">PCI Chatbot Admin</h1>
+        <h1 className="text-2xl font-bold mb-6 text-center text-gray-800">VerbIA Admin</h1>
 
         {error && (
           <div className="mb-4 p-3 bg-red-100 text-red-700 rounded text-sm">{error}</div>

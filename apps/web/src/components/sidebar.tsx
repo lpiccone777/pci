@@ -181,7 +181,7 @@ export default function Sidebar() {
   return (
     <aside className="w-64 bg-gray-900 text-white min-h-screen flex flex-col">
       <div className="p-4 border-b border-gray-800">
-        <h2 className="text-xl font-bold">PCI Admin</h2>
+        <h2 className="text-xl font-bold">VerbIA Admin</h2>
         {user && (
           <div className="mt-2 text-sm text-gray-400">
             <p className="truncate">{user.email}</p>
