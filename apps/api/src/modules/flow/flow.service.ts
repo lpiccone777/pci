@@ -419,7 +419,7 @@ export class FlowService {
         : {}),
     };
 
-    return this.prisma.flow.findMany({
+    const flows = await this.prisma.flow.findMany({
       where,
       include: {
         tenantFlows: {
@@ -441,6 +441,7 @@ export class FlowService {
       },
       orderBy: { createdAt: 'desc' },
     });
+    return channel === 'voice' ? this.attachVoiceExtensions(flows) : flows;
   }
 
   /**
@@ -461,7 +462,7 @@ export class FlowService {
 
     if (readableTenantIds.length === 0) return [];
 
-    return this.prisma.flow.findMany({
+    const flows = await this.prisma.flow.findMany({
       where: {
         channel,
         tenantFlows: { some: { tenantId: { in: readableTenantIds } } },
@@ -486,6 +487,60 @@ export class FlowService {
       },
       orderBy: { createdAt: 'desc' },
     });
+    return channel === 'voice' ? this.attachVoiceExtensions(flows) : flows;
+  }
+
+  /**
+   * Agrega a cada flujo de voz del listado los internos que derivan sus llamadas a él
+   * (`voiceExtensions`), con la misma regla que `findVoiceFlowForExtension` salvo feriado/guardia
+   * (las variantes no salen en el listado): el flujo del interno si es de voz, activo y asignado a
+   * la empresa del interno; si no, el flujo de voz de inicio de esa empresa (`viaStart: true`).
+   * Solo lectura para la pantalla de flujos: el ABM de internos sigue en /settings.
+   */
+  private async attachVoiceExtensions<T extends { id: string; tenantFlows: Array<{ tenantId: string }> }>(
+    flows: T[],
+  ) {
+    const tenantIds = [...new Set(flows.flatMap((f) => f.tenantFlows.map((tf) => tf.tenantId)))];
+    if (tenantIds.length === 0) return flows.map((f) => ({ ...f, voiceExtensions: [] }));
+
+    const [extensions, startFlows] = await Promise.all([
+      this.prisma.extension.findMany({
+        where: { tenantId: { in: tenantIds } },
+        select: {
+          id: true,
+          number: true,
+          name: true,
+          tenantId: true,
+          enabled: true,
+          flow: {
+            select: { id: true, channel: true, isActive: true, tenantFlows: { select: { tenantId: true } } },
+          },
+        },
+        orderBy: { number: 'asc' },
+      }),
+      this.prisma.tenantFlow.findMany({
+        where: { tenantId: { in: tenantIds }, isStart: true, flow: { channel: 'voice', isActive: true } },
+        select: { tenantId: true, flowId: true },
+      }),
+    ]);
+    const startByTenant = new Map(startFlows.map((tf) => [tf.tenantId, tf.flowId]));
+
+    const byFlow = new Map<
+      string,
+      Array<{ id: string; number: string; name: string; tenantId: string; enabled: boolean; viaStart: boolean }>
+    >();
+    for (const { flow, ...ext } of extensions) {
+      const own =
+        flow?.channel === 'voice' && flow.isActive && flow.tenantFlows.some((tf) => tf.tenantId === ext.tenantId)
+          ? flow.id
+          : null;
+      const flowId = own ?? startByTenant.get(ext.tenantId);
+      if (!flowId) continue;
+      const list = byFlow.get(flowId) ?? [];
+      list.push({ ...ext, viaStart: !own });
+      byFlow.set(flowId, list);
+    }
+    return flows.map((f) => ({ ...f, voiceExtensions: byFlow.get(f.id) ?? [] }));
   }
 
   async findById(id: string) {

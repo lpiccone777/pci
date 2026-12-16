@@ -19,6 +19,22 @@ interface Flow {
     isStart: boolean;
     roles: Array<{ roleId: string; role?: { id: string; name: string } }>;
   }>;
+  /**
+   * Solo voz: internos que derivan sus llamadas a este flujo (el propio del interno o, si no
+   * tiene, el de inicio de su empresa → `viaStart`). Lo arma `FlowService.attachVoiceExtensions`.
+   */
+  voiceExtensions?: Array<{
+    id: string;
+    number: string;
+    name: string;
+    tenantId: string;
+    enabled: boolean;
+    viaStart: boolean;
+  }>;
+}
+
+function extensionLabel(e: { number: string; name: string }) {
+  return e.name ? `${e.number} · ${e.name}` : e.number;
 }
 
 type StartFilter = 'all' | 'start' | 'not-start';
@@ -104,9 +120,11 @@ export default function FlowsList({ channel }: { channel: FlowChannel }) {
   // --- Filtros (en cliente: el listado ya viene entero) ---
   const [search, setSearch] = useState('');
   const [startFilter, setStartFilter] = useState<StartFilter>('all');
-  // Por NOMBRE de rol, no por id: los roles son por empresa, y en "Todas las empresas"
-  // "Operador" de dos empresas distintas tiene que ser una sola opción.
-  const [roleFilter, setRoleFilter] = useState('');
+  // Segundo filtro según el canal. Texto: por NOMBRE de rol, no por id — los roles son por
+  // empresa, y en "Todas las empresas" "Operador" de dos empresas tiene que ser una sola opción.
+  // Voz: por interno desde donde se derivan las llamadas (id; el número es único global).
+  const isVoice = channel === 'voice';
+  const [targetFilter, setTargetFilter] = useState('');
 
   /** Asignaciones que cuentan en la vista actual: las de la empresa activa, o todas. */
   const relevantTenantFlows = useCallback(
@@ -115,38 +133,55 @@ export default function FlowsList({ channel }: { channel: FlowChannel }) {
     [isAllTenants, activeTenant],
   );
 
-  const roleOptions = useMemo(() => {
-    const names = new Set<string>();
-    for (const f of flows)
-      for (const tf of relevantTenantFlows(f))
-        for (const r of tf.roles ?? []) if (r.role?.name) names.add(r.role.name);
-    return [...names].sort((a, b) => a.localeCompare(b, 'es'));
-  }, [flows, relevantTenantFlows]);
+  /** Internos del flujo que cuentan en la vista actual (los de la empresa activa, o todos). */
+  const relevantExtensions = useCallback(
+    (flow: Flow) =>
+      (flow.voiceExtensions ?? []).filter((e) => isAllTenants || e.tenantId === activeTenant),
+    [isAllTenants, activeTenant],
+  );
 
-  // Si el rol elegido deja de existir (cambio de empresa), se suelta el filtro.
+  const targetOptions = useMemo(() => {
+    const opts = new Map<string, string>();
+    for (const f of flows) {
+      if (isVoice) {
+        for (const e of relevantExtensions(f)) opts.set(e.id, extensionLabel(e));
+      } else {
+        for (const tf of relevantTenantFlows(f))
+          for (const r of tf.roles ?? []) if (r.role?.name) opts.set(r.role.name, r.role.name);
+      }
+    }
+    return [...opts]
+      .map(([value, label]) => ({ value, label }))
+      .sort((a, b) => a.label.localeCompare(b.label, 'es', { numeric: true }));
+  }, [flows, isVoice, relevantTenantFlows, relevantExtensions]);
+
+  // Si la opción elegida deja de existir (cambio de empresa), se suelta el filtro.
   useEffect(() => {
-    if (roleFilter && !roleOptions.includes(roleFilter)) setRoleFilter('');
-  }, [roleOptions, roleFilter]);
+    if (targetFilter && !targetOptions.some((o) => o.value === targetFilter)) setTargetFilter('');
+  }, [targetOptions, targetFilter]);
 
   const filteredFlows = useMemo(() => {
     const q = normalize(search.trim());
     return flows.filter((flow) => {
       if (q && !normalize(flow.name).includes(q)) return false;
-      if (startFilter === 'all' && !roleFilter) return true;
-      // Inicio y rol se evalúan sobre la MISMA asignación (empresa): "de inicio para el rol X"
-      // significa una empresa donde el flujo es de inicio y lo recibe el rol X, no que lo sea en
-      // una empresa y tenga el rol en otra.
+      if (startFilter === 'all' && !targetFilter) return true;
+      // Inicio y rol/interno se evalúan sobre la MISMA asignación (empresa): "de inicio para el
+      // rol X" significa una empresa donde el flujo es de inicio y lo recibe el rol X, no que lo
+      // sea en una empresa y tenga el rol en otra. Un interno es de una sola empresa.
       const tfs = relevantTenantFlows(flow);
-      if (tfs.length === 0) return startFilter === 'not-start' && !roleFilter;
+      if (tfs.length === 0) return startFilter === 'not-start' && !targetFilter;
       return tfs.some(
         (tf) =>
           (startFilter === 'all' || (startFilter === 'start' ? tf.isStart : !tf.isStart)) &&
-          (!roleFilter || (tf.roles ?? []).some((r) => r.role?.name === roleFilter)),
+          (!targetFilter ||
+            (isVoice
+              ? (flow.voiceExtensions ?? []).some((e) => e.id === targetFilter && e.tenantId === tf.tenant.id)
+              : (tf.roles ?? []).some((r) => r.role?.name === targetFilter))),
       );
     });
-  }, [flows, search, startFilter, roleFilter, relevantTenantFlows]);
+  }, [flows, search, startFilter, targetFilter, isVoice, relevantTenantFlows]);
 
-  const hasFilters = search.trim() !== '' || startFilter !== 'all' || roleFilter !== '';
+  const hasFilters = search.trim() !== '' || startFilter !== 'all' || targetFilter !== '';
 
   async function deleteFlow(id: string) {
     if (!confirm('¿Eliminar este flujo?')) return;
@@ -310,15 +345,15 @@ export default function FlowsList({ channel }: { channel: FlowChannel }) {
             <option value="not-start">Que no son de inicio</option>
           </select>
           <select
-            value={roleFilter}
-            onChange={(e) => setRoleFilter(e.target.value)}
+            value={targetFilter}
+            onChange={(e) => setTargetFilter(e.target.value)}
             className="rounded border border-gray-300 px-3 py-2 text-sm"
-            disabled={roleOptions.length === 0}
+            disabled={targetOptions.length === 0}
           >
-            <option value="">Rol: todos</option>
-            {roleOptions.map((name) => (
-              <option key={name} value={name}>
-                {name}
+            <option value="">{isVoice ? 'Interno: todos' : 'Rol: todos'}</option>
+            {targetOptions.map((o) => (
+              <option key={o.value} value={o.value}>
+                {o.label}
               </option>
             ))}
           </select>
@@ -327,7 +362,7 @@ export default function FlowsList({ channel }: { channel: FlowChannel }) {
               onClick={() => {
                 setSearch('');
                 setStartFilter('all');
-                setRoleFilter('');
+                setTargetFilter('');
               }}
               className="text-sm text-blue-600 hover:underline"
             >
@@ -366,21 +401,42 @@ export default function FlowsList({ channel }: { channel: FlowChannel }) {
                 )}
                 <div className="flex flex-wrap gap-2 mt-2">
                   {flow.tenantFlows.map((tf) => {
-                    const roleNames = (tf.roles ?? [])
-                      .map((r) => r.role?.name)
-                      .filter(Boolean)
-                      .join(', ');
+                    // Voz: internos de esta empresa que derivan a este flujo (los que caen acá por
+                    // ser el de inicio van marcados). Texto: roles que reciben el flujo.
+                    const exts = (flow.voiceExtensions ?? []).filter((e) => e.tenantId === tf.tenant.id);
+                    const detail = isVoice
+                      ? exts.map((e) => `${extensionLabel(e)}${e.enabled ? '' : ' (deshabilitado)'}`).join(', ')
+                      : (tf.roles ?? [])
+                          .map((r) => r.role?.name)
+                          .filter(Boolean)
+                          .join(', ');
+                    const tooltip = isVoice
+                      ? exts.length
+                        ? exts
+                            .map(
+                              (e) =>
+                                `${extensionLabel(e)}${e.viaStart ? ' — sin flujo propio, cae al de inicio' : ''}${e.enabled ? '' : ' (deshabilitado)'}`,
+                            )
+                            .join('\n')
+                        : 'Ningún interno deriva a este flujo'
+                      : detail
+                        ? `Roles: ${detail}`
+                        : 'Sin roles habilitados';
                     return (
                       <span
                         key={tf.tenant.id}
-                        title={roleNames ? `Roles: ${roleNames}` : 'Sin roles habilitados'}
+                        title={tooltip}
                         className="bg-blue-50 text-blue-700 text-xs px-2 py-1 rounded"
                       >
                         {tf.tenant.name}
                         {tf.isStart && (
                           <span className="ml-1 rounded bg-green-100 px-1 text-green-800">Inicio</span>
                         )}
-                        {roleNames && <span className="ml-1 text-blue-500">· {roleNames}</span>}
+                        {detail && (
+                          <span className="ml-1 text-blue-500">
+                            · {isVoice ? `Int. ${detail}` : detail}
+                          </span>
+                        )}
                       </span>
                     );
                   })}
