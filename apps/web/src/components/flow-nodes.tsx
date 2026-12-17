@@ -159,13 +159,55 @@ export const StartNode = memo(({ id, data }: any) => (
   </div>
 ));
 
+/** Una salida del nodo *Identificar por voz* (espejo de `voice-identify-exits.ts` del backend). */
+export type IdentifyExit = { kind: 'role' | 'pci_user' | 'external' | 'unknown'; roleId?: string; label?: string };
+
+const FIXED_IDENTIFY_EXITS: IdentifyExit['kind'][] = ['pci_user', 'external', 'unknown'];
+
+/** Nombre y color de las salidas fijas. */
+export const IDENTIFY_EXIT_INFO: Record<Exclude<IdentifyExit['kind'], 'role'>, { label: string; color: string }> = {
+  pci_user: { label: 'Usuarios de pci', color: '#22c55e' },
+  external: { label: 'No están en pci', color: '#f59e0b' },
+  unknown: { label: 'Desconocidos', color: '#f97316' },
+};
+
+/**
+ * La lista de salidas del nodo, en orden: sin roles repetidos y con las tres fijas siempre (las
+ * que falten, al final). Sin `data.exits` (nodos de antes): el orden de antes.
+ */
+export function identifyExits(raw: unknown): IdentifyExit[] {
+  const out: IdentifyExit[] = [];
+  const seen = new Set<string>();
+  for (const item of Array.isArray(raw) ? (raw as any[]) : []) {
+    if (item?.kind === 'role' && typeof item.roleId === 'string' && item.roleId && !seen.has(`role:${item.roleId}`)) {
+      seen.add(`role:${item.roleId}`);
+      out.push({ kind: 'role', roleId: item.roleId, label: item.label });
+    } else if (FIXED_IDENTIFY_EXITS.includes(item?.kind) && !seen.has(item.kind)) {
+      seen.add(item.kind);
+      out.push({ kind: item.kind });
+    }
+  }
+  for (const kind of FIXED_IDENTIFY_EXITS) if (!seen.has(kind)) out.push({ kind });
+  return out;
+}
+
+/** Handle de cada salida: las fijas conservan los de antes (`recognized` / `unrecognized`). */
+export function identifyExitHandle(exit: IdentifyExit): string {
+  if (exit.kind === 'pci_user') return 'recognized';
+  if (exit.kind === 'unknown') return 'unrecognized';
+  if (exit.kind === 'external') return 'external';
+  return `role:${exit.roleId}`;
+}
+
 /**
  * Identificar por voz (solo flujos de voz, contrato C52): pide documento o legajo y nombre y
- * apellido, los busca en InvGate y sale por "reconocido" / "no reconocido", como el `start`.
+ * apellido, los busca en InvGate y sale por la primera salida de su lista que aplica (un rol,
+ * usuarios de pci, no están en pci, desconocidos), de arriba hacia abajo, como un menú.
  */
 export const VoiceIdentifyNode = memo(({ data }: any) => {
   const color = nodeColors.voice_identify;
   const label = data?.idLabel === 'legajo' ? 'legajo' : 'documento';
+  const exits = identifyExits(data?.exits);
   return (
     <div className="rounded-lg shadow-md border-2 bg-white" style={{ borderColor: color, minWidth: 200, maxWidth: 260 }}>
       <div
@@ -184,24 +226,28 @@ export const VoiceIdentifyNode = memo(({ data }: any) => {
         <div className="mt-1 text-[10px] text-gray-400">
           {Number(data?.maxAttempts) > 0 ? data.maxAttempts : 2} intentos · Guarda: userName, userRole, userId
         </div>
+        {/* Una fila por salida, con su handle a la derecha: gana la primera que aplica. */}
+        <div className="mt-1 space-y-0.5">
+          {exits.map((exit, i) => {
+            const info = exit.kind === 'role' ? { label: `Rol: ${exit.label || exit.roleId}`, color } : IDENTIFY_EXIT_INFO[exit.kind];
+            return (
+              <div key={identifyExitHandle(exit)} className="relative text-xs text-gray-600 flex items-center gap-1 pr-1">
+                <span className="w-4 h-4 rounded bg-gray-100 flex items-center justify-center text-[10px]">{i + 1}</span>
+                <span className="truncate" style={{ color: info.color }}>
+                  {info.label}
+                </span>
+                <Handle
+                  type="source"
+                  id={identifyExitHandle(exit)}
+                  position={Position.Right}
+                  style={{ background: info.color, top: '50%', right: -12, transform: 'translateY(-50%)' }}
+                />
+              </div>
+            );
+          })}
+        </div>
       </div>
       <Handle type="target" position={Position.Top} style={{ background: color }} />
-      <div className="relative h-3">
-        <Handle type="source" id="recognized" position={Position.Bottom} style={{ background: '#22c55e', left: '25%' }} />
-        <div
-          className="absolute text-[9px] text-green-600 font-semibold"
-          style={{ bottom: 4, left: '25%', transform: 'translateX(-50%)' }}
-        >
-          reconocido
-        </div>
-        <Handle type="source" id="unrecognized" position={Position.Bottom} style={{ background: '#f97316', left: '75%' }} />
-        <div
-          className="absolute text-[9px] text-orange-600 font-semibold"
-          style={{ bottom: 4, left: '75%', transform: 'translateX(-50%)' }}
-        >
-          no reconocido
-        </div>
-      </div>
     </div>
   );
 });

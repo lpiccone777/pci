@@ -429,6 +429,17 @@ imprimiendo solo campos y tipos:
     z = s, h muda. Se aplica a los dos lados antes de Levenshtein.
   - Editor: en modo `nombre` la primera pregunta es `text` (lee `namePrompt` si ya estaba cargado) y
     se ocultan los campos del número; nuevo `nameRetryText` para el reintento del nombre.
+  - Número repetido en varias cuentas de InvGate (2026-12-17): vale la única vinculada a un usuario
+    de pci de la empresa; si ninguna o varias, no identifica a nadie. Test BE-VOZ-50.
+  - **Salidas por rol (usuario, 2026-12-17):** el nodo tiene una lista ordenada de salidas
+    (`data.exits`, `voice-identify-exits.ts`), como las opciones de un menú: roles que se agregan
+    (rol puntual de una empresa del flujo) y tres fijas que se mueven pero no se quitan: "Usuarios
+    de pci" (handle `recognized`), "No están en pci" (`external`: en InvGate con el nombre bien,
+    sin usuario de pci) y "Desconocidos" (`unrecognized`). Gana la primera de arriba hacia abajo
+    que aplica; con "Usuarios de pci" arriba de un rol, el rol no se evalúa. La ganadora sin
+    arista termina el flujo. Compatibilidad: "No están en pci" sin arista propia sale por la de
+    "Desconocidos", como antes. `flowState.identifyOutcome` guarda el resultado. Tests:
+    `voice-identify-exits.spec` y BE-VOZ-51.
   - Tests: unitarios de `voice-identify.util` y BE-VOZ-47..49. Los e2e no se pudieron correr el
     2026-12-16: el Postgres de pruebas rechaza crear la base descartable (collation de `template1`).
 

@@ -279,6 +279,14 @@ export class FlowNodeDataDto {
   @IsOptional()
   retryText?: string;
 
+  /**
+   * Nodo `voice_identify`: salidas en orden, gana la primera que aplica (`voice-identify-exits.ts`).
+   * `{ kind: 'role', roleId, label }` | `{ kind: 'pci_user' | 'external' | 'unknown' }`.
+   */
+  @IsArray()
+  @IsOptional()
+  exits?: Array<{ kind: string; roleId?: string; label?: string }>;
+
   /** Nodo `voice_identify`: qué dice cuando el nombre no coincide y lo vuelve a pedir. */
   @IsString()
   @IsOptional()

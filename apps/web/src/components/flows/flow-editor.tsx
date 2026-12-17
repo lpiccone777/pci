@@ -46,6 +46,8 @@ import {
   DeviceValidationNode,
   NotificationNode,
   VoiceIdentifyNode,
+  IDENTIFY_EXIT_INFO,
+  identifyExits,
   TransferExtensionNode,
 } from '@/components/flow-nodes';
 import { DeletableEdge } from '@/components/flow-edges';
@@ -777,6 +779,16 @@ function FlowEditorInner({ channel }: { channel: FlowChannel }) {
       ),
     );
     setSelectedNode((prev) => (prev ? { ...prev, data: { ...prev.data, [key]: value } } : null));
+    // Identificar por voz: al quitar una salida por rol se va también su arista, que si no
+    // quedaría colgando de un handle que ya no existe.
+    if (key === 'exits' && selectedNode.type === 'voice_identify') {
+      const handles = new Set(identifyExits(value).map((e) => (e.kind === 'role' ? `role:${e.roleId}` : null)));
+      setEdges((eds) =>
+        eds.filter(
+          (e) => e.source !== selectedNode.id || !e.sourceHandle?.startsWith('role:') || handles.has(e.sourceHandle),
+        ),
+      );
+    }
   }
 
   async function saveFlow() {
@@ -1124,6 +1136,12 @@ function FlowEditorInner({ channel }: { channel: FlowChannel }) {
               invgatePriorities={invgatePriorities}
               invgateTypes={invgateTypes}
               invgateConfigured={invgateConfigured}
+              identifyRoles={assignments.flatMap((a) =>
+                rolesFor(a.tenantId).map((r) => {
+                  const tenant = allTenants.find((t) => t.id === a.tenantId);
+                  return { id: r.id, label: tenant ? `${r.name} (${tenant.name})` : r.name };
+                }),
+              )}
               channel={channel}
             />
             <button
@@ -1559,6 +1577,7 @@ function NodeProperties({
   invgatePriorities,
   invgateTypes,
   invgateConfigured,
+  identifyRoles,
   channel,
 }: {
   node: Node;
@@ -1570,6 +1589,8 @@ function NodeProperties({
   invgateTypes: InvgateCatalogOption[];
   /** `GET /features`: si InvGate tiene URL, usuario y key efectivos (para el aviso del nodo de identificación). */
   invgateConfigured: boolean;
+  /** Roles de las empresas a las que está asignado el flujo, para las salidas del nodo de identificación. */
+  identifyRoles: { id: string; label: string }[];
   channel: FlowChannel;
 }) {
   const { type } = node;
@@ -2001,6 +2022,11 @@ function NodeProperties({
               rows={2}
             />
           </div>
+          <IdentifyExitsEditor
+            exits={identifyExits(data.exits)}
+            roles={identifyRoles}
+            onChange={(exits) => onUpdate('exits', exits)}
+          />
           <div>
             <label className="block text-sm font-medium mb-1">Intentos</label>
             <input
@@ -2929,5 +2955,103 @@ export default function FlowEditor({ channel }: { channel: FlowChannel }) {
         <FlowEditorInner channel={channel} />
       </ReactFlowProvider>
     </Suspense>
+  );
+}
+
+/**
+ * Salidas del nodo *Identificar por voz*, en orden: gana la primera que aplica, de arriba hacia
+ * abajo. Los roles se agregan y se quitan; las tres fijas se mueven pero no se quitan.
+ */
+function IdentifyExitsEditor({
+  exits,
+  roles,
+  onChange,
+}: {
+  exits: ReturnType<typeof identifyExits>;
+  roles: { id: string; label: string }[];
+  onChange: (exits: ReturnType<typeof identifyExits>) => void;
+}) {
+  const used = new Set(exits.filter((e) => e.kind === 'role').map((e) => e.roleId));
+  const available = roles.filter((r) => !used.has(r.id));
+  const move = (from: number, to: number) => {
+    const next = [...exits];
+    [next[from], next[to]] = [next[to], next[from]];
+    onChange(next);
+  };
+  return (
+    <div>
+      <label className="block text-sm font-medium mb-1">Salidas (gana la primera que aplica)</label>
+      <p className="text-xs text-gray-500 mb-2">
+        Se evalúan de arriba hacia abajo. Un rol aplica a un usuario de pci con ese rol; si &quot;Usuarios de pci&quot; está
+        arriba de un rol, ese rol nunca se evalúa. Una salida sin conectar termina el flujo.
+      </p>
+      <div className="space-y-1">
+        {exits.map((exit, idx) => {
+          const roleLabel =
+            exit.kind === 'role' ? roles.find((r) => r.id === exit.roleId)?.label || exit.label || 'Rol que ya no existe' : '';
+          const info = exit.kind === 'role' ? { label: `Rol: ${roleLabel}`, color: '#0d9488' } : IDENTIFY_EXIT_INFO[exit.kind];
+          return (
+            <div key={exit.kind === 'role' ? `role:${exit.roleId}` : exit.kind} className="border rounded px-2 py-1 bg-gray-50 flex items-center gap-2">
+              <span className="text-xs text-gray-400 w-4">{idx + 1}</span>
+              <span className="text-xs flex-1 truncate" style={{ color: info.color }} title={info.label}>
+                {info.label}
+              </span>
+              <button
+                type="button"
+                disabled={idx === 0}
+                onClick={() => move(idx, idx - 1)}
+                className="text-xs text-gray-500 hover:text-gray-800 disabled:opacity-30"
+                aria-label="Subir"
+              >
+                ↑
+              </button>
+              <button
+                type="button"
+                disabled={idx === exits.length - 1}
+                onClick={() => move(idx, idx + 1)}
+                className="text-xs text-gray-500 hover:text-gray-800 disabled:opacity-30"
+                aria-label="Bajar"
+              >
+                ↓
+              </button>
+              {exit.kind === 'role' ? (
+                <button
+                  type="button"
+                  onClick={() => onChange(exits.filter((_, i) => i !== idx))}
+                  className="text-xs text-red-500 hover:text-red-700"
+                  aria-label="Quitar"
+                >
+                  ×
+                </button>
+              ) : (
+                <span className="w-2" />
+              )}
+            </div>
+          );
+        })}
+      </div>
+      {available.length > 0 ? (
+        <select
+          value=""
+          onChange={(e) => {
+            const role = roles.find((r) => r.id === e.target.value);
+            // Un rol nuevo entra arriba de todo: así se evalúa antes que "Usuarios de pci".
+            if (role) onChange([{ kind: 'role', roleId: role.id, label: role.label }, ...exits]);
+          }}
+          className="w-full border rounded p-2 text-sm mt-2"
+        >
+          <option value="">+ Agregar salida por rol…</option>
+          {available.map((r) => (
+            <option key={r.id} value={r.id}>
+              {r.label}
+            </option>
+          ))}
+        </select>
+      ) : (
+        <p className="text-xs text-gray-400 mt-2">
+          {roles.length ? 'Ya están todos los roles.' : 'Asigná el flujo a una empresa para poder agregar salidas por rol.'}
+        </p>
+      )}
+    </div>
   );
 }

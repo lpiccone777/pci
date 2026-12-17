@@ -26,6 +26,7 @@ import {
 } from '../settings/voicebot-settings.catalog';
 import { FlowChannel, VOICE_UNSUPPORTED_NODES } from '../flow/flow-channel';
 import { nameMatches, normalizeDocument, pickByName } from '../voice/voice-identify.util';
+import { IdentifyOutcome, normalizeExits, resolveIdentifyHandle } from '../voice/voice-identify-exits';
 import { isVoiceCourtesy, matchMenuOption } from '../voice/voice-menu.util';
 import {
   DELEGATED_PLACEHOLDER,
@@ -2340,7 +2341,7 @@ export class ConversationsService implements OnModuleInit {
       }
 
       case 'voice_identify':
-        return this.executeVoiceIdentifyNode(node, data, body, conversation, tenantId, flowState, progress);
+        return this.executeVoiceIdentifyNode(node, data, body, conversation, tenantId, flowState, edges, progress);
 
       case 'transfer_extension':
         return this.executeTransferExtensionNode(node, data, tenantId);
@@ -3700,6 +3701,7 @@ export class ConversationsService implements OnModuleInit {
     conversation: any,
     tenantId: string,
     flowState: Record<string, any>,
+    edges: any[],
     progress?: VoiceProgressFn,
   ): Promise<NodeExecutionResult> {
     const label = data.idLabel === 'legajo' ? 'legajo' : 'documento';
@@ -3717,10 +3719,17 @@ export class ConversationsService implements OnModuleInit {
       : VOICE_TEXTS.identifyAskNameOnly;
     const retryName = data.nameRetryText?.trim() || VOICE_TEXTS.identifyRetryNameOnly;
 
-    const exit = (recognized: boolean): NodeExecutionResult => {
+    // Sale por la primera salida de la lista del nodo que aplica al resultado (ver
+    // `voice-identify-exits.ts`): un rol, "usuarios de pci", "no están en pci" o "desconocidos".
+    const exit = (outcome: IdentifyOutcome): NodeExecutionResult => {
       delete flowState.__awaiting;
       delete flowState.__identify;
-      return { sourceHandle: recognized ? 'recognized' : 'unrecognized', flowState };
+      flowState.identifyOutcome = outcome.kind;
+      const sourceHandle = resolveIdentifyHandle(normalizeExits(data.exits), outcome, (handle) =>
+        edges.some((e) => e.source === node.id && e.sourceHandle === handle),
+      );
+      this.logger.log(`[${tenantId}] voice_identify '${node.id}': ${outcome.kind} → sale por '${sourceHandle}'.`);
+      return { sourceHandle, flowState };
     };
 
     // Primera llegada: pedir el documento (con InvGate) o directamente el nombre (C55).
@@ -3746,7 +3755,7 @@ export class ConversationsService implements OnModuleInit {
     // que no coincide pide el nombre de nuevo (sin volver a pedir el número ya encontrado).
     const fail = (): NodeExecutionResult => {
       state.attempts += 1;
-      if (state.attempts >= maxAttempts) return exit(false);
+      if (state.attempts >= maxAttempts) return exit({ kind: 'unknown' });
       flowState.__identify = { ...state, attempts: state.attempts };
       return { responseText: state.step === 'document' ? retry : retryName, waitForInput: true, flowState };
     };
@@ -3842,7 +3851,7 @@ export class ConversationsService implements OnModuleInit {
         invgateId: candidate.invgateId,
       };
       this.logger.log(`[${tenantId}] voice_identify '${node.id}': está en InvGate pero no en pci (o no en esta empresa).`);
-      return exit(false);
+      return exit({ kind: 'external' });
     }
 
     return this.recognizeVoiceCaller(user, user.tenants[0].role, conversation, flowState, exit);
@@ -3854,7 +3863,7 @@ export class ConversationsService implements OnModuleInit {
     role: { id: string; name: string },
     conversation: any,
     flowState: Record<string, any>,
-    exit: (recognized: boolean) => NodeExecutionResult,
+    exit: (outcome: IdentifyOutcome) => NodeExecutionResult,
   ): Promise<NodeExecutionResult> {
     await this.prisma.conversation.update({ where: { id: conversation.id }, data: { userId: user.id } });
     flowState.isKnownUser = true;
@@ -3865,7 +3874,7 @@ export class ConversationsService implements OnModuleInit {
     flowState.userId = user.id;
     flowState.userRole = role.name;
     flowState.userRoleId = role.id;
-    const result = exit(true);
+    const result = exit({ kind: 'pci_user', roleId: role.id });
     return { ...result, identified: { user, identity: { isKnown: true, roleId: role.id, roleName: role.name } } };
   }
 

@@ -792,6 +792,53 @@ describe('Canal de voz: voice.events y voice.turn (BE-VOZ-*)', () => {
       expect((await callOf(callId))!.conversation.userId).toBe(doble.id);
     });
 
+    it('BE-VOZ-51: salidas por rol en orden: gana la primera que aplica; "no están en pci" con arista propia', async () => {
+      const role = await t.prisma.role.findFirstOrThrow({ where: { tenantId: identTenant.id, name: 'Empleado' } });
+      const setup = async (exits: unknown[]) => {
+        const flow: any = await createFlow(t.prisma, {
+          name: `identificación por rol ${uid()}`,
+          channel: 'voice',
+          nodes: [
+            startNode('start', { noGreeting: true }),
+            node('ident', 'voice_identify', { idLabel: 'legajo', exits }),
+            messageNode('rol', 'Salida del rol.'),
+            messageNode('pci', 'Salida de usuarios de pci.'),
+            messageNode('ext', 'Salida de no están en pci.'),
+            messageNode('desc', 'Salida de desconocidos.'),
+          ],
+          edges: [
+            edge('start', 'ident'),
+            edge('ident', 'rol', `role:${role.id}`),
+            edge('ident', 'pci', 'recognized'),
+            edge('ident', 'ext', 'external'),
+            edge('ident', 'desc', 'unrecognized'),
+          ],
+          assign: [{ tenantId: identTenant.id, isStart: false }],
+        });
+        const ext = extNumber();
+        await t.prisma.extension.create({ data: { number: ext, name: 'por rol', tenantId: identTenant.id, flowId: flow.id } });
+        return ext;
+      };
+      const call = async (ext: string, ...said: string[]) => {
+        const callId = uid();
+        await start(callId, ext);
+        let last: any;
+        for (const text of said) last = await turn({ callId, turnId: uid(), kind: 'user', text, call: callInfo(ext) });
+        return literals(last);
+      };
+
+      // Rol arriba de "usuarios de pci": Ana (Empleado) sale por el rol.
+      const arriba = await setup([{ kind: 'role', roleId: role.id }, { kind: 'pci_user' }, { kind: 'external' }, { kind: 'unknown' }]);
+      expect(await call(arriba, '32456789', 'Ana Pérez')).toEqual(['Salida del rol.']);
+      // "Usuarios de pci" arriba del rol: el rol no se evalúa nunca.
+      const abajo = await setup([{ kind: 'pci_user' }, { kind: 'role', roleId: role.id }, { kind: 'external' }, { kind: 'unknown' }]);
+      expect(await call(abajo, '32456789', 'Ana Pérez')).toEqual(['Salida de usuarios de pci.']);
+      // En InvGate pero no en pci: su salida propia, no la de desconocidos.
+      expect(await call(arriba, '20111222', 'Solo Externo')).toEqual(['Salida de no están en pci.']);
+      // Desconocido: se agotan los intentos.
+      expect(await call(arriba, '11111111', '11111112')).toEqual(['Salida de desconocidos.']);
+    });
+
     it('BE-VOZ-48: InvGate caído al buscar el número → pasa a nombre y apellido sin gastar el intento', async () => {
       await setSetting(t.prisma, 'INVGATE_API_URL', INVGATE_DOWN);
       const callId = uid();
