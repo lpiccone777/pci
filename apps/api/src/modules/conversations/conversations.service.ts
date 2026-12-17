@@ -2723,6 +2723,42 @@ export class ConversationsService implements OnModuleInit {
         const priority = data.priority ? this.interpolate(data.priority, flowState) : undefined;
         const ticketType = data.ticketType ? this.interpolate(data.ticketType, flowState) : undefined;
 
+        if (!user) {
+          // Llamada sin usuario de pci (voz). Si `voice_identify` la encontró en InvGate, el ticket
+          // va directo a InvGate a su nombre; no hay fila local porque `Ticket.userId` es obligatorio
+          // y no se crea un `User` para quien no está en pci ("no hablamos con desconocidos").
+          const pending: StoredAttachment[] = Array.isArray(flowState.pendingAttachments) ? flowState.pendingAttachments : [];
+          flowState.pendingAttachments = [];
+          const attachments = await this.loadAttachments(pending);
+          const customerId = Number(flowState.userInvgateId);
+          if (!Number.isFinite(customerId) || customerId <= 0 || !(await this.invgateService.isConfigured())) {
+            this.logger.warn(`[${tenantId}] ticket_create '${node.id}': la llamada no tiene usuario de pci ni de InvGate → no se crea el ticket.`);
+            return { responseText: data.text ? this.interpolate(data.text, flowState) : undefined, flowState };
+          }
+          progress?.({ reason: 'ticket', expectedMs: INVGATE_TIMEOUT_MS });
+          const incident = await this.invgateService
+            .createTicketForChat(
+              customerId,
+              subject || flowState.subject || body.substring(0, 100),
+              description || flowState.description || body,
+              {
+                categoryName: category || flowState.category,
+                priorityName: priority || flowState.priority,
+                typeName: ticketType || flowState.ticketType,
+              },
+              attachments,
+            )
+            .catch((err) => {
+              this.logger.warn(`[${tenantId}] ticket_create '${node.id}': no se pudo crear en InvGate para ${customerId}: ${(err as Error).message}`);
+              return null;
+            });
+          if (incident) {
+            flowState.lastTicketId = incident.id;
+            this.logger.log(`[${tenantId}] ticket_create '${node.id}': InvGate #${incident.id} para ${customerId} (sin usuario de pci).`);
+          }
+          return { responseText: data.text ? this.interpolate(data.text, flowState) : undefined, flowState };
+        }
+
         const ticket = await this.prisma.ticket.create({
           data: {
             userId: user.id,
@@ -2782,6 +2818,11 @@ export class ConversationsService implements OnModuleInit {
 
         const resolveCustomerId = async (): Promise<number | null> => {
           if (!(await this.invgateService.isConfigured())) return null;
+          // Sin usuario de pci: la persona que `voice_identify` encontró en InvGate, si hay una.
+          if (!user) {
+            const id = Number(flowState.userInvgateId);
+            return Number.isFinite(id) && id > 0 ? id : null;
+          }
           progress?.({ reason: 'ticket', expectedMs: INVGATE_TIMEOUT_MS });
           return this.resolveInvgateCustomerId(user.id, from);
         };
@@ -3850,6 +3891,19 @@ export class ConversationsService implements OnModuleInit {
         email: candidate.email,
         invgateId: candidate.invgateId,
       };
+      // Las mismas variables que un usuario reconocido, con los datos de InvGate (pedido del
+      // usuario 2026-12-17: sin esto `{{userName}}` quedaba vacío en los tickets). `userId` y el
+      // rol quedan en null: no es usuario de pci. `userInvgateId` es lo que usan `ticket_create`
+      // y `ticket_query` para abrir y listar sus tickets en InvGate.
+      flowState.isKnownUser = false;
+      flowState.userName = [candidate.name, candidate.lastname].filter(Boolean).join(' ') || null;
+      flowState.userFirstName = candidate.name || null;
+      flowState.userLastName = candidate.lastname || null;
+      flowState.userEmail = candidate.email || null;
+      flowState.userId = null;
+      flowState.userRole = null;
+      flowState.userRoleId = null;
+      flowState.userInvgateId = candidate.invgateId ?? null;
       this.logger.log(`[${tenantId}] voice_identify '${node.id}': está en InvGate pero no en pci (o no en esta empresa).`);
       return exit({ kind: 'external' });
     }

@@ -440,6 +440,13 @@ imprimiendo solo campos y tipos:
     arista termina el flujo. Compatibilidad: "No están en pci" sin arista propia sale por la de
     "Desconocidos", como antes. `flowState.identifyOutcome` guarda el resultado. Tests:
     `voice-identify-exits.spec` y BE-VOZ-51.
+  - **Variables de quien no está en pci (usuario, 2026-12-17):** por la salida "No están en pci"
+    el nodo llena las mismas variables que con un reconocido (`userName`, `userFirstName`,
+    `userLastName`, `userEmail`) con los datos de InvGate, `userId`/`userRole` en null y
+    `userInvgateId`. Sin usuario de pci, `ticket_create` abre el ticket directo en InvGate con
+    ese id (sin fila local: `Ticket.userId` es obligatorio y no se crea un `User`) y
+    `ticket_query` lista con ese id; antes los dos se caían con `user.id` sobre null. Sin
+    ninguno de los dos ids, no crea el ticket y lo loguea. Test: BE-VOZ-22.
   - Tests: unitarios de `voice-identify.util` y BE-VOZ-47..49. Los e2e no se pudieron correr el
     2026-12-16: el Postgres de pruebas rechaza crear la base descartable (collation de `template1`).
 

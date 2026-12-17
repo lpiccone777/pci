@@ -698,6 +698,17 @@ describe('Canal de voz: voice.events y voice.turn (BE-VOZ-*)', () => {
         email: 'solo.externo@e2e.test',
         invgateId: 4000,
       });
+      // Las variables de usuario salen de InvGate (para `{{userName}}` en tickets, etc.).
+      expect(conv.flowState).toMatchObject({
+        isKnownUser: false,
+        userName: 'Solo Externo',
+        userFirstName: 'Solo',
+        userLastName: 'Externo',
+        userEmail: 'solo.externo@e2e.test',
+        userId: null,
+        userRole: null,
+        userInvgateId: 4000,
+      });
       expect(await t.prisma.user.count({ where: { email: 'solo.externo@e2e.test' } })).toBe(0);
     });
 
