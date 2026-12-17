@@ -3668,7 +3668,8 @@ export class ConversationsService implements OnModuleInit {
    * 2026-11-27). Determinístico, sin LLM:
    * 1. pide el documento/legajo (`data.idLabel`) y lo busca en InvGate por `data.idField`
    *    (`employee_number` por defecto), con el número **normalizado de los dos lados**. Si no
-   *    aparece exactamente una persona, vuelve a pedir el número;
+   *    aparece nadie, vuelve a pedir el número. Si aparece en varias cuentas, vale solo si
+   *    exactamente una está vinculada a un usuario de pci de la empresa (2026-12-17);
    * 2. con la persona encontrada, busca el `User` de pci con ese `invgateUserId` y membresía en la
    *    empresa del interno (no por email: la misma persona puede tener emails distintos en cada
    *    sistema);
@@ -3785,13 +3786,27 @@ export class ConversationsService implements OnModuleInit {
       this.logger.log(
         `[${tenantId}] voice_identify '${node.id}': búsqueda en InvGate por ${field} en ${Date.now() - started} ms → ${found.length} persona(s).`,
       );
-      // Más de una persona con el mismo documento no identifica a nadie.
-      if (found.length !== 1) return fail();
-      const person = found[0];
-      const pciUser = await this.prisma.user.findFirst({
-        where: { invgateUserId: String(person.id), deletedAt: null, tenants: { some: { tenantId } } },
-        select: { id: true },
+      if (!found.length) return fail();
+      // Usuarios de pci de esta empresa vinculados a alguna de las personas encontradas.
+      const linked = await this.prisma.user.findMany({
+        where: { invgateUserId: { in: found.map((p) => String(p.id)) }, deletedAt: null, tenants: { some: { tenantId } } },
+        select: { id: true, invgateUserId: true },
       });
+      let person = found[0];
+      let pciUser: { id: string } | undefined = linked[0];
+      if (found.length > 1) {
+        // El mismo número en varias cuentas de InvGate (pedido del usuario 2026-12-17: una persona
+        // con dos cuentas, como en C67). Si exactamente una está vinculada a un usuario de pci de la
+        // empresa, es esa; si ninguna o varias, no identifica a nadie.
+        const linkedIds = new Set(linked.map((u) => u.invgateUserId));
+        const candidates = found.filter((p) => linkedIds.has(String(p.id)));
+        this.logger.log(
+          `[${tenantId}] voice_identify '${node.id}': el número está en ${found.length} cuentas de InvGate (${found.map((p) => p.id).join(', ')}); vinculadas a pci: ${candidates.map((p) => p.id).join(', ') || 'ninguna'}.`,
+        );
+        if (candidates.length !== 1 || linked.length !== 1) return fail();
+        person = candidates[0];
+        pciUser = linked[0];
+      }
       if (!pciUser) {
         this.logger.log(`[${tenantId}] voice_identify '${node.id}': InvGate ${person.id} no está vinculado a ningún usuario de pci de esta empresa.`);
       }

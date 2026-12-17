@@ -542,6 +542,9 @@ describe('Canal de voz: voice.events y voice.turn (BE-VOZ-*)', () => {
       { id: 4300, name: 'Baja', lastname: 'Deshabilitada', email: 'baja@e2e.test', employee_number: '50111222', doc: null, is_disabled: true },
       // En pci figura con otro nombre: el nombre se valida contra InvGate, no contra pci.
       { id: 4400, name: 'Martín', lastname: 'Viejo', email: 'martin@e2e.test', employee_number: '60111222', doc: null },
+      // La misma persona con dos cuentas y el mismo número; solo la 4502 está vinculada a pci.
+      { id: 4501, name: 'Doble', lastname: 'Cuenta', email: 'doble.vieja@e2e.test', employee_number: '70111222', doc: null },
+      { id: 4502, name: 'Doble', lastname: 'Cuenta', email: 'doble@e2e.test', employee_number: '70.111.222', doc: null },
     ];
     /** Una instancia de InvGate que no responde (el mock contesta 404 a cualquier otra URL). */
     const INVGATE_DOWN = 'https://invgate-caida.voz.e2e.test';
@@ -771,6 +774,22 @@ describe('Canal de voz: voice.events y voice.turn (BE-VOZ-*)', () => {
       ]);
       expect(literals(await sayTo(callId, 'Martín Viejo'))).toEqual(['Hola Roberto, sos Empleado.', '¿En qué te ayudo?']);
       expect((await callOf(callId))!.conversation.userId).toBe(martin.id);
+    });
+
+    it('BE-VOZ-50: el número en dos cuentas de InvGate, una sola vinculada a pci → sigue con esa', async () => {
+      const role = await t.prisma.role.findFirstOrThrow({ where: { tenantId: identTenant.id, name: 'Empleado' } });
+      const doble = await createUser(t.prisma, {
+        email: uniqueEmail('doble'),
+        firstName: 'Doble',
+        lastName: 'Cuenta',
+        invgateUserId: '4502',
+        memberships: [{ tenantId: identTenant.id, roleId: role.id }],
+      });
+      const callId = uid();
+      await start(callId, identExt);
+      expect(literals(await sayTo(callId, '70111222'))).toEqual(['Gracias. Ahora decime tu nombre y apellido.']);
+      expect(literals(await sayTo(callId, 'Doble Cuenta'))).toEqual(['Hola Doble, sos Empleado.', '¿En qué te ayudo?']);
+      expect((await callOf(callId))!.conversation.userId).toBe(doble.id);
     });
 
     it('BE-VOZ-48: InvGate caído al buscar el número → pasa a nombre y apellido sin gastar el intento', async () => {
